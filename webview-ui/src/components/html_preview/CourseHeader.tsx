@@ -35,19 +35,11 @@ const ACCENT = chrome.accent
 const ACCENT_DIM = chrome.accentBorder
 const GREEN = chrome.ok
 
-const STATUS_LABEL: Record<CourseModuleStatus, string> = {
-	draft: "Draft",
-	reviewed: "Reviewed",
-	canonical: "Canonical",
-}
-
-const STATUS_STYLE: Record<CourseModuleStatus, { fg: string; bg: string; border: string }> = {
-	draft: { fg: chrome.draftFg, bg: chrome.draftBg, border: chrome.draftBorder },
-	reviewed: { fg: chrome.accent, bg: chrome.accentTint, border: chrome.accentBorder },
-	canonical: { fg: chrome.ok, bg: chrome.okTint, border: chrome.okBorder },
-}
-
-const StatusBadge: React.FC<{ status: CourseModuleStatus; scope: "Course" | "Module" }> = ({ status, scope }) => (
+/**
+ * Only "Draft" is rendered as a status badge. "Reviewed" and "Canonical" in a course.json are the author's own
+ * word, and content cannot grant itself review or trust (see buildPack.ts), so they are not shown as badges.
+ */
+const DraftBadge: React.FC<{ title: string }> = ({ title }) => (
 	<span
 		style={{
 			display: "inline-flex",
@@ -59,15 +51,36 @@ const StatusBadge: React.FC<{ status: CourseModuleStatus; scope: "Course" | "Mod
 			fontWeight: 700,
 			letterSpacing: 0.3,
 			textTransform: "uppercase",
-			color: STATUS_STYLE[status].fg,
-			border: `1px solid ${STATUS_STYLE[status].border}`,
-			background: STATUS_STYLE[status].bg,
+			color: chrome.draftFg,
+			border: `1px solid ${chrome.draftBorder}`,
+			background: chrome.draftBg,
 			flexShrink: 0,
 		}}
-		title={`${scope} editorial status: ${STATUS_LABEL[status]}`}>
-		{STATUS_LABEL[status]}
+		title={title}>
+		Draft
 	</span>
 )
+
+/** Why the header says Draft: the author's own status, a development build, or simply no recorded review. */
+function draftReason(
+	course: CourseManifest,
+	moduleStatus: CourseModuleStatus | undefined,
+	pack?: LearningPackScope | null,
+): string | null {
+	if (course.status === "draft") {
+		return "Course editorial status: Draft"
+	}
+	if (moduleStatus === "draft") {
+		return "Module editorial status: Draft"
+	}
+	if (pack?.buildKind === "development") {
+		return "Development build \u2014 treated as Draft"
+	}
+	if (pack) {
+		return "No human scientific review is recorded for this installed pack \u2014 treated as Draft"
+	}
+	return null
+}
 
 const PackProvenanceChip: React.FC<{ scope: LearningPackScope }> = ({ scope }) => {
 	const title = [
@@ -79,7 +92,7 @@ const PackProvenanceChip: React.FC<{ scope: LearningPackScope }> = ({ scope }) =
 		.join(" \u00b7 ")
 	return (
 		<span style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }} title={title}>
-			<span className="codicon codicon-verified-filled" style={{ fontSize: 11, color: chrome.ok }} />
+			<span className="codicon codicon-package" style={{ fontSize: 11, color: chrome.textDesc }} />
 			<span style={{ color: chrome.textDesc }}>{editionLabel(scope.edition, scope.version)}</span>
 		</span>
 	)
@@ -93,8 +106,7 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 	const prev = currentIdx > 0 ? course.modules[currentIdx - 1] : null
 	const next = currentIdx >= 0 && currentIdx < total - 1 ? course.modules[currentIdx + 1] : null
 	const currentModule = currentIdx >= 0 ? course.modules[currentIdx] : null
-	// A course or module marked draft, or an installed development build, is shown as Draft.
-	const courseIsDraft = course.status === "draft" || packScope?.buildKind === "development"
+	const draftTitle = draftReason(course, currentModule?.status, packScope)
 
 	// Count only IDs that exist in the current course to avoid stale entries inflating the tally.
 	const completedCount = course.modules.filter((m) => !!progress.progress.completed[m.id]).length
@@ -174,7 +186,7 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 					📚
 				</span>
 				<strong style={{ color: ACCENT, fontWeight: 700, letterSpacing: 0.2 }}>{course.title}</strong>
-				{courseIsDraft && <StatusBadge status="draft" scope="Course" />}
+				{draftTitle && <DraftBadge title={draftTitle} />}
 				{packScope && <PackProvenanceChip scope={packScope} />}
 				{authorsLine && <span style={{ fontSize: 11, color: chrome.textDesc }}>· {authorsLine}</span>}
 				{course.version && <span style={{ fontSize: 11, color: chrome.textDesc }}>· v{course.version}</span>}
@@ -358,9 +370,6 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 						)}
 						Module <strong>{currentIdx + 1}</strong> of <strong>{total}</strong>
 						<span style={{ marginLeft: 8, opacity: 0.85 }}>· {currentModule.title}</span>
-						{currentModule.status && !(courseIsDraft && currentModule.status === "draft") && (
-							<StatusBadge status={currentModule.status} scope="Module" />
-						)}
 					</div>
 					<button
 						disabled={isMarkingComplete}

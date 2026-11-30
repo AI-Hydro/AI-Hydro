@@ -34,9 +34,9 @@ One example in the catalog is *The Watershed: Where Rain Becomes Runoff*, which 
 
 Catalogue cards and the course header say what has and has not been reviewed:
 
-- **"Draft — AI-assisted review only"** appears on a course card when the catalogue records no human scientific review for it (`certification.scientific_review` is null or absent). While that chip shows, the card never displays "Official" or "Reviewed" on its own, whatever trust level the catalogue lists. The wording follows the AGU ED003 poster: the content is Draft, it has had AI-assisted review, and independent human review is pending.
-- **"Draft"** appears in the course header when `course.json` marks the course or the current module `"status": "draft"`, or when the open module comes from an installed development-build pack.
-- **"Student edition · v1.2.0"** (or "Instructor edition") appears in the course header for a module opened from an installed Learning Pack. Hover it for the pack id, build kind and source commit.
+- **"Draft — AI-assisted review only"** appears on a course card when the catalogue records no human scientific review for it (`certification.scientific_review` is null, absent or anything other than a positive attestation: a reviewer and a date, or "reviewed", "approved" or "human-reviewed"). While that chip shows, the card never displays "Official" or "Reviewed" on its own, whatever trust level the catalogue lists. The wording follows the AGU ED003 poster: the content is Draft, it has had AI-assisted review, and independent human review is pending.
+- **"Draft"** appears in the course header when `course.json` marks the course or the current module `"status": "draft"`, and for every module opened from an installed Learning Pack, because no pack records a human scientific review yet. Hover it for the reason: the author's draft status, "Development build — treated as Draft", or no recorded review. Other `status` values such as `reviewed` or `canonical` are the author's own word, so the header does not show them as badges.
+- **"Student edition · v1.2.0"** (or "Instructor edition") appears in the course header for a module opened from an installed Learning Pack. Hover it for the pack id, build kind and source commit. The icon is a neutral package mark: the integrity and signature checks that admit a pack say nothing about scientific review.
 
 ---
 

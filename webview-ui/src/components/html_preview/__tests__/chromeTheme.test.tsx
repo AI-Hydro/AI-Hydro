@@ -155,7 +155,8 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 		],
 	],
 	// "Draft" / "Draft - AI-assisted review only" chips (course header, catalogue card) and the trust badges that share their tints.
-	["draftFg", [["draftBg"]]],
+	// The header chip sits on the course header background (a tint over the editor).
+	["draftFg", [["draftBg"], ["headerBg", "draftBg"]]],
 	["ok", [["okTint"]]],
 	["capPackFg", [["capPackBg"]]],
 	["errFg", [["errBg"]]],
@@ -169,6 +170,8 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 
 /** Non-text indicators (dots, progress fills, current-row accents). */
 const UI_PAIRS: Array<[ChromeTokenName, ChromeTokenName[][]]> = [
+	// Draft chip outline against the surface it is drawn on (the chip tint, the header, the plain editor).
+	["draftBorder", [["draftBg"], ["headerBg", "draftBg"]]],
 	["accent", [["track"]]],
 	["accent2", [["track"]]],
 	["ok", [["track"]]],

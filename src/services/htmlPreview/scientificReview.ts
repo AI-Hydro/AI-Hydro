@@ -5,18 +5,21 @@
  * person has reviewed the content); `courses.json` has no such field at all.
  * The result is a short string for the webview: empty means "no human review
  * recorded", which makes the card show "Draft — AI-assisted review only" and
- * suppresses "Official" / "Reviewed". Absent, null, blank and placeholder values
- * all map to empty, so a missing field can never read as a review.
+ * suppresses "Official" / "Reviewed".
+ *
+ * Fails closed: only a positive attestation counts. Anything else ("pending",
+ * "not reviewed", "requested", "TBD", an unknown shape) is "no review", so an
+ * unrecognised value can never read as a review.
  */
 
-const NOT_A_REVIEW = new Set(["", "none", "null", "n/a", "na", "pending", "draft", "unreviewed", "ai", "ai-assisted", "false"])
+/** Strings that positively attest a human review (matched trimmed, case-insensitive). */
+const REVIEWED_STRINGS = new Set(["reviewed", "approved", "human-reviewed"])
 
-function clean(value: unknown): string {
-	if (typeof value !== "string") {
-		return ""
-	}
-	const v = value.trim()
-	return NOT_A_REVIEW.has(v.toLowerCase()) ? "" : v
+/** Object `status` values compatible with a completed review. */
+const REVIEWED_STATUSES = new Set(["reviewed", "approved", "human-reviewed", "complete", "completed"])
+
+function text(value: unknown): string {
+	return typeof value === "string" ? value.trim() : ""
 }
 
 export function scientificReviewOf(item: unknown): string {
@@ -28,12 +31,18 @@ export function scientificReviewOf(item: unknown): string {
 	const raw =
 		certification?.scientific_review ?? certification?.scientificReview ?? record.scientificReview ?? record.scientific_review
 	if (typeof raw === "string") {
-		return clean(raw)
+		const v = raw.trim().toLowerCase()
+		return REVIEWED_STRINGS.has(v) ? v : ""
 	}
 	if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-		// An attestation object counts only when it names a status or a reviewer.
 		const r = raw as Record<string, unknown>
-		return clean(r.status) || clean(r.reviewer) || clean(r.reviewed_by) || clean(r.reviewedBy)
+		const reviewer = text(r.reviewer) || text(r.reviewed_by) || text(r.reviewedBy)
+		const date = text(r.date) || text(r.reviewed_at) || text(r.reviewedAt)
+		const status = text(r.status).toLowerCase()
+		if (!reviewer || !date || (status && !REVIEWED_STATUSES.has(status))) {
+			return ""
+		}
+		return reviewer
 	}
 	return ""
 }

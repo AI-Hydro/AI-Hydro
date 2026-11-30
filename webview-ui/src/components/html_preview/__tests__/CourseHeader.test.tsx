@@ -236,4 +236,75 @@ describe("CourseHeader module metadata", () => {
 		)
 		expect(screen.queryByText(/official/i)).not.toBeInTheDocument()
 	})
+
+	it("does not render Reviewed or Canonical as badges (content cannot grant itself review)", () => {
+		render(
+			<CourseHeader
+				course={{
+					...course,
+					modules: [
+						{ ...course.modules[0], status: "canonical" },
+						{ ...course.modules[1], status: "reviewed" },
+					],
+				}}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText("Canonical")).not.toBeInTheDocument()
+		expect(screen.queryByText("Reviewed")).not.toBeInTheDocument()
+		expect(screen.queryByText("Draft")).not.toBeInTheDocument()
+	})
+
+	it("explains why Draft shows: development build versus no recorded review on a release pack", () => {
+		const base: LearningPackScope = {
+			packId: "hmfp",
+			courseId: course.courseId,
+			edition: "student",
+			moduleId: "module-1",
+			version: "1.0.0",
+		}
+		const { unmount } = render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={{ ...base, buildKind: "development" }}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft")).toHaveAttribute("title", "Development build \u2014 treated as Draft")
+		unmount()
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={{ ...base, buildKind: "release" }}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft").getAttribute("title")).toMatch(/No human scientific review is recorded/)
+	})
+
+	it("uses a neutral package icon, not a verified mark, for the edition chip", () => {
+		const { container } = render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={{
+					packId: "hmfp",
+					courseId: course.courseId,
+					edition: "student",
+					moduleId: "module-1",
+					version: "1.0.0",
+				}}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(container.querySelector(".codicon-package")).not.toBeNull()
+		expect(container.querySelector(".codicon-verified-filled")).toBeNull()
+	})
 })

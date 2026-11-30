@@ -196,7 +196,7 @@ const DARK_BASE: Record<BaseTokenName, string> = {
 	capStaticBorder: "rgba(170,170,170,0.35)",
 	draftFg: "#facc15",
 	draftBg: "rgba(250,204,21,0.14)",
-	draftBorder: "rgba(250,204,21,0.40)",
+	draftBorder: "rgba(250,204,21,0.60)",
 }
 
 const LIGHT_BASE: Record<BaseTokenName, string> = {
@@ -277,7 +277,7 @@ const LIGHT_BASE: Record<BaseTokenName, string> = {
 	capStaticBorder: "rgba(89,89,89,0.45)",
 	draftFg: "#6f5100",
 	draftBg: "rgba(191,136,3,0.12)",
-	draftBorder: "rgba(111,81,0,0.50)",
+	draftBorder: "rgba(111,81,0,0.75)",
 }
 
 const HC_DARK_BASE: Record<BaseTokenName, string> = {
