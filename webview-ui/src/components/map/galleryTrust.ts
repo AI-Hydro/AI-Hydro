@@ -40,7 +40,7 @@ export function galleryTrustLabel(item: { trustLevel: GalleryTrustLevel; scienti
 	const level = item.trustLevel
 	if (level === "community") return { text: "Community", title: "Community-contributed item", tone: "muted" }
 	if (level === "local") return { text: "Local", title: "Saved on this computer", tone: "pack" }
-	if (!item.scientificReview?.trim()) {
+	if (typeof item.scientificReview !== "string" || !item.scientificReview.trim()) {
 		return { text: DRAFT_AI_REVIEW_LABEL, title: DRAFT_AI_REVIEW_TITLE, tone: "draft" }
 	}
 	return level === "official"

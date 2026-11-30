@@ -762,6 +762,8 @@ export const ResearchGalleryPanel: React.FC<ResearchGalleryPanelProps> = ({
 				if (sortBy === "newest") return String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))
 				if (sortBy === "name") return a.title.localeCompare(b.title)
 				if (!!a.isFeatured !== !!b.isFeatured) return a.isFeatured ? -1 : 1
+				// Order (and the "AI-Hydro" source filter) follow the publisher's own trustLevel claim; it is
+				// neither a verified source nor a review. Review state is shown separately (galleryTrust.ts).
 				if (a.trustLevel !== b.trustLevel) {
 					const order: Record<TrustLevel, number> = { official: 0, reviewed: 1, community: 2, local: 3 }
 					return order[a.trustLevel] - order[b.trustLevel]

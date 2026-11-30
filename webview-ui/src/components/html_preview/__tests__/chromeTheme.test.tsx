@@ -158,6 +158,7 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 	// The header chip sits on the course header background (a tint over the editor).
 	["draftFg", [["draftBg"], ["headerBg", "draftBg"], ["cardBg"]]],
 	// Research Gallery source labels are plain coloured text on the panel and card backgrounds.
+	// cardBg stands in for the gallery drawer's editorWidget-background.
 	["capPackFg", [["cardBg"]]],
 	["ok", [["okTint"]]],
 	["capPackFg", [["capPackBg"]]],

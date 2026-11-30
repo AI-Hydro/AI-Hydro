@@ -85,4 +85,41 @@ describe("ResearchGalleryPanel", () => {
 			"Local",
 		])
 	})
+
+	it("an attested official item shows Official, also in the expanded Source row", async () => {
+		const { ResearchGalleryPanel } = await import("../ResearchGalleryPanel")
+		const base = { type: "map_scene", description: "", version: "1", author: "A", license: "x", tags: [], contributors: [] }
+		posted.length = 0
+		render(
+			<ResearchGalleryPanel
+				bookmarkedIds={[]}
+				importCallbacks={{} as any}
+				mapStyle="dark"
+				myItems={[]}
+				onDeleteMyItem={() => {}}
+				onSaveScene={() => {}}
+				onToggleBookmark={() => {}}
+				onUpdateMyItem={() => {}}
+			/>,
+		)
+		fireEvent.click(screen.getByText(/Community/))
+		const req = posted.find((m) => m.type === "aihydro-research-gallery-catalog")
+		await act(async () => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "aihydro-research-gallery-catalog-result",
+						requestId: req.requestId,
+						ok: true,
+						items: [{ ...base, id: "a", title: "Alpha", trustLevel: "official", scientificReview: "Dr. A" }],
+					},
+				}),
+			)
+		})
+		expect((await screen.findAllByTestId("gallery-trust")).map((c) => c.textContent)).toEqual(["Official"])
+		fireEvent.click(screen.getByText("Alpha"))
+		expect(screen.getByText("Source:")).toBeInTheDocument()
+		expect((await screen.findAllByTestId("gallery-trust")).map((c) => c.textContent)).toEqual(["Official", "Official"])
+		expect(screen.queryByText(DRAFT_AI_REVIEW_LABEL)).not.toBeInTheDocument()
+	})
 })

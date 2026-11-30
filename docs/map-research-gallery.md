@@ -56,9 +56,11 @@ checks, not a scientific review. The panel therefore never shows "Official" or
 "Reviewed" from it alone. An `official` or `reviewed` item with no positive human
 review attestation (`certification.scientific_review` with a reviewer and a date,
 or `reviewed`, `approved`, `human-reviewed`) shows "Draft — AI-assisted review
-only". `community` and `local` stay as provenance labels. The filter is a source
-filter ("AI-Hydro", "Community", "Local"); "AI-Hydro" matches `official` and
-`reviewed` items.
+only". The attestation is publisher-supplied, not verified by AI-Hydro. `community`
+and `local` stay as provenance labels. The filter is a source filter ("AI-Hydro",
+"Community", "Local"); "AI-Hydro" matches `official` and `reviewed` items. The
+source filter and the default "Recommended" order both follow the publisher's own
+`trustLevel` claim, not a verified source or a review.
 
 ## Canonical naming and repository
 
