@@ -156,7 +156,9 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 	],
 	// "Draft" / "Draft - AI-assisted review only" chips (course header, catalogue card) and the trust badges that share their tints.
 	// The header chip sits on the course header background (a tint over the editor).
-	["draftFg", [["draftBg"], ["headerBg", "draftBg"]]],
+	["draftFg", [["draftBg"], ["headerBg", "draftBg"], ["cardBg"]]],
+	// Research Gallery source labels are plain coloured text on the panel and card backgrounds.
+	["capPackFg", [["cardBg"]]],
 	["ok", [["okTint"]]],
 	["capPackFg", [["capPackBg"]]],
 	["errFg", [["errBg"]]],
