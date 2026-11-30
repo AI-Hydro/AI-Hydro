@@ -9,6 +9,19 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Curated marketplace courses and modules can run, after a hash check and one consent** (ADR-010 Amendment 1, step 2). A new host-assigned trust source `marketplace` applies only to files installed from the official marketplace whose on-disk bytes still equal the SHA-256 the Modules index listed at install (`files[].sha256`), re-checked on every open and every cell run. Consent is a single prompt per course or standalone module ("Run code from this course? It runs Python on your computer, like a notebook from GitHub." with Run code / Keep read-only), stored on the existing course/module registry entry and bound to the index `content_sha256`; it also stands in for the per-document Python prompt for that course. An update that changes `content_sha256` asks again ("This course was updated. Run code from the new version?"). VS Code Workspace Trust and the `never` setting still apply (an untrusted workspace never prompts or records consent).
+- Trust bar for marketplace content: "Read-only until you allow code." with a **Run code…** button; on a hash mismatch "This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace." Learning Pack messages and verification are unchanged.
+
+### Changed
+
+- `installModule` and `installCourse` now download raw bytes (`arraybuffer`) and verify them against the index hash for that exact URL before writing; a mismatch is retried once and then fails with "The marketplace index is updating; try again shortly.". A file the index lists no hash for installs but stays read-only (fail closed), as does content installed before this change; reinstall it to verify it.
+
+---
+
 ## [0.4.15] - 2026-11-24
 
 Lessons follow the VS Code theme (light, dark and both high-contrast themes) instead of being forced dark. Pairs with the Modules catalog update that moved reading-a-hydrograph and watershed-runoff to 0.5.0 on shared theme tokens and raised the evapotranspiration-budyko 0.1.1 axis contrast to 3:1; other modules keep their own styling.

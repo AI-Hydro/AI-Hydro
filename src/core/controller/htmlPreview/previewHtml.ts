@@ -5,10 +5,11 @@ import { HtmlPreviewMode, type PreviewHtmlRequest } from "@shared/proto/cline/ht
 import { ShowMessageType } from "@shared/proto/host/window"
 import * as vscode from "vscode"
 import { HostProvider } from "@/hosts/host-provider"
-import { classifyArtifactFile } from "@/services/artifact-preview/artifactTrust"
+import { classifyArtifactFile, isUnsignedMarketplacePath } from "@/services/artifact-preview/artifactTrust"
+import { evaluateMarketplaceFile } from "@/services/htmlPreview/marketplaceTrust"
 import {
-	osAliasSpelling,
 	learningPackArtifactMetadata,
+	osAliasSpelling,
 	resolveInstalledLearningPackStatus,
 } from "@/services/learning-pack/runtimeIntegration"
 import type { Controller } from ".."
@@ -86,9 +87,18 @@ export async function previewHtml(controller: Controller, request: PreviewHtmlRe
 			// never read from the document. Anything that is not a verified installed signed
 			// pack module stays an untrusted static document; a pack module that fails its
 			// load-time integrity check says why instead of silently looking like any other file.
-			const trustSource = await classifyArtifactFile(fsPath, { installedPack: Boolean(packArtifact) })
+			// Marketplace files are re-verified against the index hash recorded at install on EVERY open,
+			// before execution can be enabled; the snapshot the shell renders is checked again in registerFile.
+			const marketplaceEval =
+				!packArtifact && (await isUnsignedMarketplacePath(fsPath)) ? await evaluateMarketplaceFile(fsPath) : undefined
+			const trustSource = await classifyArtifactFile(fsPath, {
+				installedPack: Boolean(packArtifact),
+				marketplace: marketplaceEval?.info,
+			})
 			ref = await svc.registerFile({
 				trustSource,
+				marketplace: marketplaceEval?.info,
+				marketplaceExpectedSha256: marketplaceEval?.expectedSha256,
 				fsPath,
 				title: title || path.basename(fsPath),
 				preferredMode,
@@ -111,6 +121,11 @@ export async function previewHtml(controller: Controller, request: PreviewHtmlRe
 				message: "AI-Hydro Studio: nothing to preview (request had no content or path).",
 			})
 			return Empty.create()
+		}
+		// Consent already on record for this exact course/module content: enable execution without a
+		// second prompt. An untrusted workspace never gets an allowance (nothing runs there).
+		if (ref.trustSource === "marketplace" && ref.marketplace?.state === "consented" && vscode.workspace.isTrusted) {
+			svc.setExecutionAllowed(ref.id, true)
 		}
 		console.log(`[previewHtml] Registered artifact id=${ref.id} mode=${ref.mode} bytes=${ref.contentHash.length}`)
 		controller.addHtmlPreview(ref)

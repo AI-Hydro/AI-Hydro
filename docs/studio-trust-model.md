@@ -6,11 +6,11 @@ AI-Hydro Studio opens HTML from many places: installed course packs, files in a 
 
 A document can ask the Python kernel to run code, or start an agent task, only if **all three** hold:
 
-1. **Its source is trusted.** Today that means an installed, signed Learning Pack module. The installed bytes are re-verified when the document is opened (every file against the signed checksums, the Ed25519 signature, the signer recorded at install, and no undeclared files), so a module edited after install is a static document.
+1. **Its source is trusted.** That means an installed, signed Learning Pack module, or a curated marketplace module or course. A pack's installed bytes are re-verified when the document is opened (every file against the signed checksums, the Ed25519 signature, the signer recorded at install, and no undeclared files), so a module edited after install is a static document. A marketplace file is trusted only while its bytes still equal the SHA-256 the marketplace index listed at install (re-checked on every open and on every run); see "Marketplace" below.
 2. **You allowed it for that document.** The trust bar above the document shows **Allow execution**. The allowance is per document, held in memory for the session, and bound to the exact content that was allowed. If the file changes, or the document is opened again with different bytes, the allowance is gone.
 3. **The allowance is visible.** An allowed document shows an **Execution allowed** badge with a **Revoke** button. Revoking stops that document's kernel (and any shared kernel).
 
-Everything else is a **static document**: no kernel bridge is injected, the host refuses its run and agent requests, and it can still be read and printed. Marketplace modules are labelled **Read-only course copy** ("This copy was downloaded without a signature, so AI-Hydro will not run its Python. Install the signed Learning Pack to run cells.") and are treated the same way. Their trust bar carries an **Install Learning Pack…** button that opens the normal install flow (file picker, then the whole-pack approval dialog); it is shell UI that needs a real click, so a document cannot press it, and it installs nothing without your approval.
+Everything else is a **static document**: no kernel bridge is injected, the host refuses its run and agent requests, and it can still be read and printed. A marketplace copy that cannot be verified (no index hash was recorded, for example because it was installed before hashes existed) is labelled **Read-only course copy** ("This copy was downloaded without a signature, so AI-Hydro will not run its Python. Install the signed Learning Pack to run cells.") and is treated the same way. Their trust bar carries an **Install Learning Pack…** button that opens the normal install flow (file picker, then the whole-pack approval dialog); it is shell UI that needs a real click, so a document cannot press it, and it installs nothing without your approval.
 
 Starting an agent task from a document always needs your click: the document can only stage a request, the exact prompt text is shown, and nothing is sent until you press **Send to agent**.
 
@@ -31,7 +31,12 @@ A repository can still *contain* a Python environment. `.venv`, `.aihydro/venv`,
 
 ## Marketplace
 
-Downloads require `https`, redirects are re-checked against the allowlist, module and course ids must be a single plain path segment, and bodies are size-capped. Installed content is unsigned and therefore static: a read-only course copy.
+Downloads require `https`, redirects are re-checked against the allowlist, module and course ids must be a single plain path segment, and bodies are size-capped. Content is still unsigned, but the index (`api/modules.json`, `api/courses.json` in the Modules repository) lists each file's SHA-256 and a per-entry `content_sha256`.
+
+- **Install.** The host downloads the raw bytes and checks them against the index hash for that exact URL before anything is written. A mismatch is retried once (the index and raw.githubusercontent.com can lag each other), then the install fails with "The marketplace index is updating; try again shortly." An entry with no hash installs but stays read-only.
+- **Open and run.** The host assigns the `marketplace` source only when the on-disk bytes equal the recorded hash, and re-checks it on every open and every cell run. A mismatch is a read-only document with "This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace."
+- **Consent.** One prompt per course (or standalone module), "Run code from this course? It runs Python on your computer, like a notebook from GitHub.", stored on the course/module registry entry and bound to `content_sha256`. It replaces the per-document Python prompt for that course. An update that changes `content_sha256` asks again ("This course was updated. Run code from the new version?"). Workspace Trust and `aihydro.htmlPreview.pythonExecution: never` still apply, and an untrusted workspace records nothing.
+- **Limit.** The hashes protect against a changed file under an unchanged index, not against a compromised `main` (review of merged content is that control) nor against a process that rewrites both the file and `~/.aihydro/*/installed.json`. Running such a course executes Python with your user permissions.
 
 ## Not covered (known limits)
 

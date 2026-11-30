@@ -5,6 +5,7 @@ import { mapRunResultToOutputs } from "@/services/artifact-preview/mapRunResultT
 import { executeWorkspacePython } from "@/services/artifact-preview/workspacePythonExecution"
 import type { Controller } from ".."
 import { ensurePythonExecutionAllowed } from "./ensurePythonExecutionAllowed"
+import { marketplaceRunGate } from "./marketplaceConsent"
 
 /**
  * Emit a PreviewEvent into the session service.  Non-fatal — never throws.
@@ -81,7 +82,21 @@ export async function runArtifactCode(controller: Controller, request: RunArtifa
 		})
 	}
 
-	const allowed = await ensurePythonExecutionAllowed()
+	// Marketplace documents: re-verify the bytes and the consent on every run (no prompt here). The
+	// course consent then stands in for the per-document Python prompt; workspace trust still applies.
+	let coveredByConsent = false
+	if (ref.trustSource === "marketplace") {
+		const gate = await marketplaceRunGate(ref)
+		if (gate !== "covered") {
+			return RunArtifactCodeResponse.create({
+				status: "denied",
+				error: executionDenialMessage(ref.trustSource, gate === "changed-on-disk" ? "changed-on-disk" : "not-allowed"),
+			})
+		}
+		coveredByConsent = true
+	}
+
+	const allowed = await ensurePythonExecutionAllowed({ coveredByConsent })
 	if (!allowed) {
 		return RunArtifactCodeResponse.create({
 			status: "denied",

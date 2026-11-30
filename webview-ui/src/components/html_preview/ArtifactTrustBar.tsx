@@ -72,7 +72,7 @@ export const ArtifactTrustBar: React.FC<ArtifactTrustBarProps> = ({ trust, busy,
 				{trust.source === "document" && !trust.integrityFailure ? <strong>This is a static document. </strong> : null}
 				{detail}
 			</span>
-			{trust.source === "unsigned-module" && onInstallPack && (
+			{trust.source === "unsigned-module" && trust.marketplace?.state !== "tampered" && onInstallPack && (
 				<button
 					data-testid="artifact-trust-install-pack"
 					onClick={(event) => {
@@ -92,9 +92,13 @@ export const ArtifactTrustBar: React.FC<ArtifactTrustBarProps> = ({ trust, busy,
 						if (isRealUserGesture(event)) onAllow()
 					}}
 					style={buttonStyle}
-					title="Allow this document to run Python and hand work to the agent"
+					title={
+						trust.source === "marketplace"
+							? "Review and allow this marketplace content to run Python on your computer"
+							: "Allow this document to run Python and hand work to the agent"
+					}
 					type="button">
-					Allow execution
+					{trust.source === "marketplace" ? "Run code…" : "Allow execution"}
 				</button>
 			)}
 			{trust.allowed && (

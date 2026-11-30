@@ -1,6 +1,6 @@
 # Authoring and signing a Learning Pack
 
-`aihydro-pack` turns a course into a signed `.aihydropack` that the installed extension accepts, and after you click Allow its Python cells run. Catalogue courses downloaded from the marketplace are unsigned and can never run Python; a signed pack is how a course gets to run.
+`aihydro-pack` turns a course into a signed `.aihydropack` that the installed extension accepts, and after you click Allow its Python cells run. Catalogue courses downloaded from the marketplace are unsigned. They run only if they match the hash the marketplace index listed at install and you consent once per course (see `docs/studio-trust-model.md`); a signed pack is the stronger route and does not depend on the index.
 
 This page is for course authors. The archive format and the verifier are specified in [Learning Pack v1](learning-pack-v1.md); how the trust bar behaves is in [Studio trust model](studio-trust-model.md).
 

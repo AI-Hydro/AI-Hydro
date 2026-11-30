@@ -28,6 +28,21 @@ export interface ModuleRegistryEntry {
 	version?: string
 	/** SHA-256 of the downloaded module.html at install time. */
 	sha256?: string
+	/**
+	 * sha256 of this file as listed in the marketplace index at install time (verified against the
+	 * downloaded bytes). Absent when the index carried no hash: the module is then read-only.
+	 */
+	indexSha256?: string
+	/** Index `content_sha256` for a standalone module (course members use the course entry). */
+	contentSha256?: string
+	/** Learner consent to run this standalone module's code, bound to `contentSha256`. */
+	consent?: MarketplaceConsent
+}
+
+/** Consent to run marketplace code. Valid only while `contentSha256` equals the entry's current one. */
+export interface MarketplaceConsent {
+	contentSha256: string
+	at: string
 }
 
 export interface CourseRegistryEntry {
@@ -36,6 +51,12 @@ export interface CourseRegistryEntry {
 	installedAt: string
 	/** moduleId → version recorded at install time. */
 	moduleVersions: Record<string, string>
+	/** Index `content_sha256` of the installed course (course.json plus member module.html files). */
+	contentSha256?: string
+	/** moduleId → index sha256 of that member's module.html, verified at install. */
+	moduleSha256?: Record<string, string>
+	/** Learner consent to run this course's code, bound to `contentSha256`. */
+	consent?: MarketplaceConsent
 }
 
 export const moduleRegistryPath = (): string => aihydroPath("modules", "installed.json")

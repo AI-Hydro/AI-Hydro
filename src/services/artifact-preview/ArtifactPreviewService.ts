@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import * as path from "node:path"
-import type { ArtifactTrustSource } from "@shared/artifactTrust"
+import type { ArtifactTrustSource, MarketplaceTrustInfo } from "@shared/artifactTrust"
 import * as vscode from "vscode"
 import { spelledRootStillResolves } from "@/services/learning-pack/runtimeIntegration"
 import { ArtifactTrustStore } from "./artifactTrust"
@@ -47,6 +47,8 @@ export interface ArtifactRef {
 	 * from document content; defaults to the untrusted "document".
 	 */
 	trustSource: ArtifactTrustSource
+	/** Host-computed marketplace verification (state, consent scope). Never derived from document content. */
+	marketplace?: MarketplaceTrustInfo
 	/** Free-form, persisted across the gRPC boundary. */
 	metadata: Record<string, string>
 }
@@ -116,6 +118,13 @@ export class ArtifactPreviewService {
 		localResourceRoot?: string
 		localResourceRootAlias?: string
 		trustSource?: ArtifactTrustSource
+		marketplace?: MarketplaceTrustInfo
+		/**
+		 * For a "marketplace" file: the index sha256 the exact snapshot rendered (and later allowed)
+		 * must equal. Checked on the decoded snapshot itself, so a file swapped between the on-disk
+		 * check and this read can never be rendered as a trusted document.
+		 */
+		marketplaceExpectedSha256?: string
 	}): Promise<ArtifactRef> {
 		const fileUri = vscode.Uri.file(path.resolve(opts.fsPath))
 		const bytes = await vscode.workspace.fs.readFile(fileUri)
@@ -143,6 +152,15 @@ export class ArtifactPreviewService {
 				html = await inlineRelativeAssets(html, dirPath)
 			}
 		}
+		let trustSource = opts.trustSource
+		let marketplace = opts.marketplace
+		if (trustSource === "marketplace") {
+			const snapshotSha = createHash("sha256").update(html, "utf8").digest("hex")
+			if (!opts.marketplaceExpectedSha256 || snapshotSha !== opts.marketplaceExpectedSha256) {
+				trustSource = "unsigned-module"
+				marketplace = marketplace ? { ...marketplace, state: "tampered" } : undefined
+			}
+		}
 		const ref = this.buildRef({
 			fsPath: fileUri.fsPath,
 			title: opts.title ?? path.basename(fileUri.fsPath),
@@ -152,7 +170,8 @@ export class ArtifactPreviewService {
 			metadata: isMultiFileSite ? { ...opts.metadata, multiFileSite: "true" } : opts.metadata,
 			localResourceRoot,
 			localResourceRootAlias: opts.localResourceRootAlias,
-			trustSource: opts.trustSource,
+			trustSource,
+			marketplace,
 		})
 		this.upsert(ref)
 		return ref
@@ -219,6 +238,14 @@ export class ArtifactPreviewService {
 		return this.trust.isAllowed(trustSubject(ref))
 	}
 
+	/** Update the host-computed marketplace state of a registered document (e.g. after consent). */
+	setMarketplace(id: string, marketplace: MarketplaceTrustInfo): void {
+		const ref = this.artifacts.get(id)
+		if (ref) {
+			ref.marketplace = marketplace
+		}
+	}
+
 	list(): ArtifactRef[] {
 		return Array.from(this.artifacts.values())
 	}
@@ -283,6 +310,7 @@ export class ArtifactPreviewService {
 		localResourceRoot?: string
 		localResourceRootAlias?: string
 		trustSource?: ArtifactTrustSource
+		marketplace?: MarketplaceTrustInfo
 	}): ArtifactRef {
 		const byteLength = getHtmlUtf8ByteLength(args.html)
 		const contentHash = createHash("sha256").update(args.html).digest("hex")
@@ -302,6 +330,7 @@ export class ArtifactPreviewService {
 			localResourceRoot: args.localResourceRoot,
 			localResourceRootAlias: args.localResourceRootAlias,
 			trustSource: args.trustSource ?? "document",
+			marketplace: args.marketplace,
 			metadata: {
 				timestamp: new Date().toISOString(),
 				source: args.source,

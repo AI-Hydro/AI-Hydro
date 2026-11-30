@@ -23,6 +23,92 @@ describe("ArtifactTrustBar", () => {
 		expect(screen.queryByTestId("artifact-trust-allow")).not.toBeInTheDocument()
 	})
 
+	describe("marketplace content", () => {
+		const base = { trustSource: "marketplace", marketplaceScope: "course" }
+
+		it("before consent: read-only until you allow code, with a Run code button that asks the host", () => {
+			const onAllow = vi.fn()
+			render(
+				<ArtifactTrustBar
+					onAllow={onAllow}
+					onInstallPack={noop}
+					onRevoke={noop}
+					trust={readArtifactTrust({ ...base, marketplaceState: "needs-consent", executionAllowed: "false" })}
+				/>,
+			)
+			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent("Read-only until you allow code.")
+			expect(screen.getByTestId("artifact-trust-bar")).not.toHaveTextContent("Install the signed Learning Pack")
+			expect(screen.getByTestId("artifact-trust-allow")).toHaveTextContent("Run code…")
+			expect(screen.queryByTestId("artifact-trust-install-pack")).not.toBeInTheDocument()
+			fireEvent.click(screen.getByTestId("artifact-trust-allow"))
+			expect(onAllow).toHaveBeenCalledTimes(1)
+		})
+
+		it("a changed course (consent on an older version) is read-only again until re-allowed", () => {
+			render(
+				<ArtifactTrustBar
+					onAllow={noop}
+					onRevoke={noop}
+					trust={readArtifactTrust({ ...base, marketplaceState: "reconsent", executionAllowed: "false" })}
+				/>,
+			)
+			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent("Read-only until you allow code.")
+			expect(screen.getByTestId("artifact-trust-allow")).toBeInTheDocument()
+		})
+
+		it("after consent: execution allowed, with a revoke control", () => {
+			render(
+				<ArtifactTrustBar
+					onAllow={noop}
+					onRevoke={noop}
+					trust={readArtifactTrust({ ...base, marketplaceState: "consented", executionAllowed: "true" })}
+				/>,
+			)
+			expect(screen.getByTestId("artifact-trust-badge")).toHaveTextContent("Execution allowed")
+			expect(screen.getByTestId("artifact-trust-revoke")).toBeInTheDocument()
+			expect(screen.queryByTestId("artifact-trust-allow")).not.toBeInTheDocument()
+		})
+
+		it("on a hash mismatch: says the lesson changed on disk, offers no run or install control", () => {
+			render(
+				<ArtifactTrustBar
+					onAllow={noop}
+					onInstallPack={noop}
+					onRevoke={noop}
+					trust={readArtifactTrust({
+						trustSource: "unsigned-module",
+						marketplaceState: "tampered",
+						executionAllowed: "true",
+					})}
+				/>,
+			)
+			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent(
+				"This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace.",
+			)
+			expect(screen.queryByTestId("artifact-trust-allow")).not.toBeInTheDocument()
+			expect(screen.queryByTestId("artifact-trust-revoke")).not.toBeInTheDocument()
+			expect(screen.queryByTestId("artifact-trust-install-pack")).not.toBeInTheDocument()
+		})
+
+		it("cannot be run from metadata alone: an unverifiable copy keeps the read-only message", () => {
+			render(
+				<ArtifactTrustBar
+					onAllow={noop}
+					onRevoke={noop}
+					trust={readArtifactTrust({
+						trustSource: "unsigned-module",
+						marketplaceState: "unverifiable",
+						executionAllowed: "true",
+					})}
+				/>,
+			)
+			expect(readArtifactTrust({ trustSource: "unsigned-module", executionAllowed: "true" }).canExecute).toBe(false)
+			expect(screen.getByTestId("artifact-trust-badge")).toHaveTextContent("Read-only course copy")
+			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent("Reinstall it from the marketplace to verify it")
+			expect(screen.queryByTestId("artifact-trust-allow")).not.toBeInTheDocument()
+		})
+	})
+
 	describe("Install Learning Pack button", () => {
 		const unsigned = readArtifactTrust({ trustSource: "unsigned-module" })
 

@@ -2452,6 +2452,12 @@ export class Controller {
 				byteLength: String(ref.byteLength),
 				[ARTIFACT_TRUST_METADATA_KEYS.source]: ref.trustSource,
 				[ARTIFACT_TRUST_METADATA_KEYS.allowed]: this.htmlPreviewService.canExecute(ref.id) ? "true" : "false",
+				...(ref.marketplace
+					? {
+							[ARTIFACT_TRUST_METADATA_KEYS.marketplaceState]: ref.marketplace.state,
+							[ARTIFACT_TRUST_METADATA_KEYS.marketplaceScope]: ref.marketplace.scope,
+						}
+					: {}),
 			},
 			webviewUri: src,
 			dirUri: dir,

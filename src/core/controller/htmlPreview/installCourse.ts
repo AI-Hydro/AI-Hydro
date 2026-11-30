@@ -1,10 +1,9 @@
 import { aihydroPath } from "@shared/aihydro/aihydroHome"
 import type { InstallCourseRequest, InstallCourseResponse } from "@shared/proto/cline/html_preview"
 import { InstallCourseResponse as InstallCourseResponseProto } from "@shared/proto/cline/html_preview"
-import axios from "axios"
-import { createHash } from "crypto"
 import * as fs from "fs/promises"
 import * as path from "path"
+import { type IndexHashes, sha256Hex } from "@/services/htmlPreview/marketplaceIndex"
 import {
 	type CourseRegistryEntry,
 	type ModuleRegistryEntry,
@@ -13,8 +12,8 @@ import {
 } from "@/services/htmlPreview/moduleRegistry"
 import { MarketplaceRecognitionService } from "@/services/recognition/MarketplaceRecognitionService"
 import type { Controller } from "../index"
+import { fetchIndexHashes, fetchVerifiedBytes, MarketplaceIndexStaleError } from "./marketplaceFetch"
 import {
-	assertTrustedMarketplaceRedirect,
 	assertTrustedModuleContentUrl,
 	MAX_MANIFEST_BYTES,
 	MAX_MODULE_BYTES,
@@ -35,15 +34,22 @@ export async function installCourse(controller: Controller, request: InstallCour
 		if (!manifestUrl) throw new Error("Missing course manifest URL")
 		assertTrustedModuleContentUrl(manifestUrl, "installCourse manifestUrl")
 
-		// 1. Fetch the course manifest.
-		const manifestResp = await axios.get(manifestUrl, {
-			responseType: "json",
-			timeout: 30000,
-			maxContentLength: MAX_MANIFEST_BYTES,
-			maxBodyLength: MAX_MANIFEST_BYTES,
-			beforeRedirect: (options) => assertTrustedMarketplaceRedirect(options, "installCourse manifestUrl"),
-		})
-		const manifest = manifestResp.data
+		// 1. Fetch the course manifest as raw bytes and check them against the index hash (when the
+		// index lists one for this exact URL) before parsing. The index is read once and re-read only on a retry.
+		let indexHashes: IndexHashes | undefined
+		let indexLoaded = false
+		const loadHashes = async (refresh: boolean) => {
+			if (!indexLoaded || refresh) {
+				indexHashes = await fetchIndexHashes("courses", courseId)
+				indexLoaded = true
+			}
+			return indexHashes
+		}
+		const manifestFetch = await fetchVerifiedBytes(manifestUrl, "installCourse manifestUrl", MAX_MANIFEST_BYTES, loadHashes)
+		const manifest = JSON.parse(manifestFetch.bytes.toString("utf-8"))
+		// Consent binds to the index content_sha256, so every file must have verified (all-or-nothing).
+		let allVerified = Boolean(manifestFetch.verifiedSha256)
+		const moduleSha256: Record<string, string> = {}
 		const resolvedCourseId = String(manifest.courseId || manifest.course_id || courseId || "")
 		if (!resolvedCourseId) throw new Error("Course manifest has no courseId")
 
@@ -92,18 +98,20 @@ export async function installCourse(controller: Controller, request: InstallCour
 			const relPath = `${moduleId}/module.html`
 			try {
 				assertTrustedModuleContentUrl(downloadUrl, `installCourse module ${moduleId} downloadUrl`)
-				const html = await axios.get(downloadUrl, {
-					responseType: "text",
-					timeout: 30000,
-					maxContentLength: MAX_MODULE_BYTES,
-					maxBodyLength: MAX_MODULE_BYTES,
-					beforeRedirect: (options) =>
-						assertTrustedMarketplaceRedirect(options, `installCourse module ${moduleId} downloadUrl`),
-				})
-				const htmlText = String(html.data)
+				const fetched = await fetchVerifiedBytes(
+					downloadUrl,
+					`installCourse module ${moduleId} downloadUrl`,
+					MAX_MODULE_BYTES,
+					loadHashes,
+				)
+				if (fetched.verifiedSha256) {
+					moduleSha256[moduleId] = fetched.verifiedSha256
+				} else {
+					allVerified = false
+				}
 				const dest = path.join(courseDir, relPath)
 				await fs.mkdir(path.dirname(dest), { recursive: true })
-				await fs.writeFile(dest, htmlText, "utf-8")
+				await fs.writeFile(dest, fetched.bytes)
 				// Rewrite the manifest entry to the normalized, contained path.
 				m.path = relPath
 				const moduleVersion = String(m.version || courseVersion)
@@ -115,10 +123,14 @@ export async function installCourse(controller: Controller, request: InstallCour
 					installedAt: new Date().toISOString(),
 					courseId: resolvedCourseId,
 					version: moduleVersion,
-					sha256: createHash("sha256").update(htmlText).digest("hex"),
+					sha256: sha256Hex(fetched.bytes),
+					...(fetched.verifiedSha256 ? { indexSha256: fetched.verifiedSha256 } : {}),
 				}
 				installed++
 			} catch (err) {
+				// A hash mismatch aborts the whole install: never leave a half-verified course behind.
+				if (err instanceof MarketplaceIndexStaleError) throw err
+				allVerified = false
 				console.warn(`[installCourse] failed to download module ${moduleId}:`, err)
 			}
 		}
@@ -137,6 +149,13 @@ export async function installCourse(controller: Controller, request: InstallCour
 			version: courseVersion,
 			installedAt: new Date().toISOString(),
 			moduleVersions,
+			// Hashes are recorded only when the manifest and every member verified against the index and
+			// all members installed; otherwise the course stays read-only. A stale consent from an earlier
+			// version is kept on purpose: it no longer matches contentSha256, so the learner is asked again.
+			...(allVerified && installed === modules.length && indexHashes
+				? { contentSha256: indexHashes.contentSha256, moduleSha256 }
+				: {}),
+			...(courseRegistry[resolvedCourseId]?.consent ? { consent: courseRegistry[resolvedCourseId].consent } : {}),
 		}
 		courseRegistry[resolvedCourseId] = courseEntry
 		await writeCourseRegistry(courseRegistry)
