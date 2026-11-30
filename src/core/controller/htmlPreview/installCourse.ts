@@ -4,6 +4,7 @@ import { InstallCourseResponse as InstallCourseResponseProto } from "@shared/pro
 import * as fs from "fs/promises"
 import * as path from "path"
 import { type IndexHashes, sha256Hex } from "@/services/htmlPreview/marketplaceIndex"
+import { getActiveMarketplaceTrustStore, scopeKey } from "@/services/htmlPreview/marketplaceTrustStore"
 import {
 	type CourseRegistryEntry,
 	type ModuleRegistryEntry,
@@ -12,7 +13,13 @@ import {
 } from "@/services/htmlPreview/moduleRegistry"
 import { MarketplaceRecognitionService } from "@/services/recognition/MarketplaceRecognitionService"
 import type { Controller } from "../index"
-import { fetchIndexHashes, fetchVerifiedBytes, MarketplaceIndexStaleError } from "./marketplaceFetch"
+import {
+	fetchIndexLookup,
+	fetchVerifiedBytes,
+	type IndexLookup,
+	MarketplaceIndexStaleError,
+	notifyReadOnlyInstall,
+} from "./marketplaceFetch"
 import {
 	assertTrustedModuleContentUrl,
 	MAX_MANIFEST_BYTES,
@@ -38,9 +45,11 @@ export async function installCourse(controller: Controller, request: InstallCour
 		// index lists one for this exact URL) before parsing. The index is read once and re-read only on a retry.
 		let indexHashes: IndexHashes | undefined
 		let indexLoaded = false
+		let lookup: IndexLookup = { status: "no-hashes" }
 		const loadHashes = async (refresh: boolean) => {
 			if (!indexLoaded || refresh) {
-				indexHashes = await fetchIndexHashes("courses", courseId)
+				lookup = await fetchIndexLookup("courses", courseId)
+				indexHashes = lookup.hashes
 				indexLoaded = true
 			}
 			return indexHashes
@@ -52,6 +61,11 @@ export async function installCourse(controller: Controller, request: InstallCour
 		const moduleSha256: Record<string, string> = {}
 		const resolvedCourseId = String(manifest.courseId || manifest.course_id || courseId || "")
 		if (!resolvedCourseId) throw new Error("Course manifest has no courseId")
+		// The hashes and the consent are looked up by the id the learner picked; a manifest that names a
+		// different course must not be installed under (or verified as) that id.
+		if (courseId && resolvedCourseId !== courseId) {
+			throw new Error(`Course manifest id "${resolvedCourseId}" does not match the requested course "${courseId}"`)
+		}
 
 		const courseDir = resolveContainedInstallDir(aihydroPath("courses"), resolvedCourseId, "installCourse courseId")
 		await fs.mkdir(courseDir, { recursive: true })
@@ -149,16 +163,24 @@ export async function installCourse(controller: Controller, request: InstallCour
 			version: courseVersion,
 			installedAt: new Date().toISOString(),
 			moduleVersions,
-			// Hashes are recorded only when the manifest and every member verified against the index and
-			// all members installed; otherwise the course stays read-only. A stale consent from an earlier
-			// version is kept on purpose: it no longer matches contentSha256, so the learner is asked again.
+			// Display only. The hashes the host trusts, and any consent, go to host storage below.
 			...(allVerified && installed === modules.length && indexHashes
-				? { contentSha256: indexHashes.contentSha256, moduleSha256 }
+				? { contentSha256: (indexHashes as IndexHashes).contentSha256 }
 				: {}),
-			...(courseRegistry[resolvedCourseId]?.consent ? { consent: courseRegistry[resolvedCourseId].consent } : {}),
 		}
 		courseRegistry[resolvedCourseId] = courseEntry
 		await writeCourseRegistry(courseRegistry)
+
+		// Trusted hashes into host storage (globalState), recorded only when the manifest and every member
+		// verified against the index and all members installed; otherwise the course stays read-only. An
+		// earlier consent is kept but only applies while it equals the new content_sha256 (re-consent on update).
+		const finalHashes = indexHashes as IndexHashes | undefined
+		const fullyVerified = allVerified && installed === modules.length ? finalHashes : undefined
+		await getActiveMarketplaceTrustStore()?.recordInstall(
+			scopeKey("course", resolvedCourseId),
+			fullyVerified ? { contentSha256: fullyVerified.contentSha256, files: moduleSha256 } : undefined,
+		)
+		if (!fullyVerified) notifyReadOnlyInstall(lookup.status, "course")
 
 		// 5. Open the entry module — useCourse will discover course.json from here.
 		const entry = modules[0]

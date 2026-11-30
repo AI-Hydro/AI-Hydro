@@ -4,30 +4,19 @@
  * A file under ~/.aihydro/modules or ~/.aihydro/courses is trusted to run only when BOTH hold:
  *   (a) its on-disk bytes still equal the index sha256 recorded at install, and
  *   (b) the learner consented for that course/module id AND its current `content_sha256`.
- * Anything else is read-only. No hash recorded means "unverifiable", never "trusted".
+ * Both the recorded hash and the consent come from host storage (MarketplaceTrustStore, i.e. the
+ * extension's globalState), never from a file under ~/.aihydro: the agent's file tools can write
+ * there. The scope is derived from the file's path, so a forged registry entry cannot name one.
+ * No record means "unverifiable", never "trusted".
  */
 
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { aihydroHome } from "@shared/aihydro/aihydroHome"
 import type { MarketplaceTrustInfo } from "@shared/artifactTrust"
+import { containedBy } from "@/services/artifact-preview/artifactTrust"
 import { sha256Hex } from "./marketplaceIndex"
-import {
-	type CourseRegistryEntry,
-	type ModuleRegistryEntry,
-	readCourseRegistry,
-	readModuleRegistry,
-	writeCourseRegistry,
-	writeModuleRegistry,
-} from "./moduleRegistry"
-
-export interface MarketplaceRegistries {
-	modules: Record<string, ModuleRegistryEntry>
-	courses: Record<string, CourseRegistryEntry>
-}
-
-export async function readMarketplaceRegistries(): Promise<MarketplaceRegistries> {
-	return { modules: await readModuleRegistry(), courses: await readCourseRegistry() }
-}
+import { getActiveMarketplaceTrustStore, type MarketplaceTrustStore, scopeKey } from "./marketplaceTrustStore"
 
 async function realpathOr(candidate: string): Promise<string> {
 	try {
@@ -44,89 +33,84 @@ export interface MarketplaceEvaluation {
 }
 
 /**
- * Evaluate one installed file. `registries` and `bytes` are injectable for tests; by default the
- * registries are read from disk and the file is read from `fsPath`.
+ * Which course/module a file belongs to, from where it sits:
+ *   <home>/modules/<moduleId>/module.html            -> module scope
+ *   <home>/courses/<courseId>/<moduleId>/module.html  -> course scope
+ */
+export async function marketplaceScopeOf(
+	fsPath: string,
+	aihydroDir = aihydroHome(),
+): Promise<{ scope: "course" | "module"; scopeId: string; memberId: string } | undefined> {
+	const resolved = await realpathOr(fsPath)
+	const modulesRoot = await realpathOr(path.join(aihydroDir, "modules"))
+	const coursesRoot = await realpathOr(path.join(aihydroDir, "courses"))
+	if (containedBy(resolved, modulesRoot)) {
+		const parts = path.relative(modulesRoot, resolved).split(path.sep)
+		return parts.length === 2 && parts[1] === "module.html"
+			? { scope: "module", scopeId: parts[0], memberId: parts[0] }
+			: undefined
+	}
+	if (containedBy(resolved, coursesRoot)) {
+		const parts = path.relative(coursesRoot, resolved).split(path.sep)
+		return parts.length === 3 && parts[2] === "module.html"
+			? { scope: "course", scopeId: parts[0], memberId: parts[1] }
+			: undefined
+	}
+	return undefined
+}
+
+/**
+ * Evaluate one installed file. `store`, `bytes` and `aihydroDir` are injectable for tests; by default
+ * the host store is used and the file is read from `fsPath`.
  */
 export async function evaluateMarketplaceFile(
 	fsPath: string,
-	opts: { registries?: MarketplaceRegistries; bytes?: Uint8Array } = {},
+	opts: { store?: MarketplaceTrustStore; bytes?: Uint8Array; aihydroDir?: string } = {},
 ): Promise<MarketplaceEvaluation> {
-	const registries = opts.registries ?? (await readMarketplaceRegistries())
-	const resolved = await realpathOr(fsPath)
-	let entry: ModuleRegistryEntry | undefined
-	for (const candidate of Object.values(registries.modules)) {
-		if (candidate?.localPath && (await realpathOr(candidate.localPath)) === resolved) {
-			entry = candidate
-			break
-		}
+	const where = await marketplaceScopeOf(fsPath, opts.aihydroDir)
+	const store = opts.store ?? getActiveMarketplaceTrustStore()
+	const base = { scope: where?.scope ?? "module", scopeId: where?.scopeId ?? "", title: where?.memberId ?? "" } as const
+	const unverifiable: MarketplaceEvaluation = { info: { state: "unverifiable", ...base } }
+	if (!where || !store) {
+		return unverifiable
 	}
-	const unverifiable = (kind: "course" | "module", id: string, title: string): MarketplaceEvaluation => ({
-		info: { state: "unverifiable", scope: kind, scopeId: id, title },
-	})
-	if (!entry) {
-		return unverifiable("module", "", "")
-	}
-
-	const course = entry.courseId ? registries.courses[entry.courseId] : undefined
-	const scope: "course" | "module" = entry.courseId ? "course" : "module"
-	const scopeId = entry.courseId ?? entry.id
-	const title = entry.title
-	// Course members are checked against the hash the course install recorded; standalone modules against their own.
-	const expected = entry.courseId ? course?.moduleSha256?.[entry.id] : entry.indexSha256
-	const contentSha256 = entry.courseId ? course?.contentSha256 : entry.contentSha256
-	const consent = entry.courseId ? course?.consent : entry.consent
-	if (!expected || !contentSha256 || (entry.courseId && !course)) {
-		return unverifiable(scope, scopeId, title)
+	const record = store.read(scopeKey(where.scope, where.scopeId))
+	const expected = record?.files?.[where.memberId]
+	const contentSha256 = record?.contentSha256
+	if (!record || !expected || !contentSha256) {
+		return unverifiable
 	}
 
 	let bytes = opts.bytes
 	if (!bytes) {
 		try {
-			bytes = await fs.readFile(resolved)
+			bytes = await fs.readFile(await realpathOr(fsPath))
 		} catch {
-			return { info: { state: "tampered", scope, scopeId, title, contentSha256 }, expectedSha256: expected }
+			return { info: { state: "tampered", ...base, contentSha256 }, expectedSha256: expected }
 		}
 	}
 	if (sha256Hex(bytes) !== expected) {
-		return { info: { state: "tampered", scope, scopeId, title, contentSha256 }, expectedSha256: expected }
+		return { info: { state: "tampered", ...base, contentSha256 }, expectedSha256: expected }
 	}
+	const consent = record.consent
 	const state = !consent ? "needs-consent" : consent.contentSha256 === contentSha256 ? "consented" : "reconsent"
-	return { info: { state, scope, scopeId, title, contentSha256 }, expectedSha256: expected }
+	return { info: { state, ...base, contentSha256 }, expectedSha256: expected }
 }
 
-/** Persist consent on the existing registry entry (course entry for course members, module entry otherwise). */
-export async function recordMarketplaceConsent(info: MarketplaceTrustInfo): Promise<void> {
-	if (!info.contentSha256) {
-		throw new Error("no content hash to bind consent to")
+/** Persist consent in host storage, bound to the scope's current `content_sha256`. */
+export async function recordMarketplaceConsent(
+	info: MarketplaceTrustInfo,
+	store = getActiveMarketplaceTrustStore(),
+): Promise<void> {
+	if (!info.contentSha256 || !store) {
+		throw new Error("no verified install to bind consent to")
 	}
-	const consent = { contentSha256: info.contentSha256, at: new Date().toISOString() }
-	if (info.scope === "course") {
-		const courses = await readCourseRegistry()
-		const entry = courses[info.scopeId]
-		if (!entry) throw new Error("course is not installed")
-		entry.consent = consent
-		await writeCourseRegistry(courses)
-	} else {
-		const modules = await readModuleRegistry()
-		const entry = modules[info.scopeId]
-		if (!entry) throw new Error("module is not installed")
-		entry.consent = consent
-		await writeModuleRegistry(modules)
-	}
+	await store.recordConsent(scopeKey(info.scope, info.scopeId), info.contentSha256)
 }
 
-export async function clearMarketplaceConsent(info: MarketplaceTrustInfo): Promise<void> {
-	if (info.scope === "course") {
-		const courses = await readCourseRegistry()
-		if (courses[info.scopeId]?.consent) {
-			delete courses[info.scopeId].consent
-			await writeCourseRegistry(courses)
-		}
-	} else {
-		const modules = await readModuleRegistry()
-		if (modules[info.scopeId]?.consent) {
-			delete modules[info.scopeId].consent
-			await writeModuleRegistry(modules)
-		}
-	}
+export async function clearMarketplaceConsent(
+	info: MarketplaceTrustInfo,
+	store = getActiveMarketplaceTrustStore(),
+): Promise<void> {
+	await store?.clearConsent(scopeKey(info.scope, info.scopeId))
 }

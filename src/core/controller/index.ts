@@ -75,6 +75,7 @@ import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
 import { LogoutReason } from "@/services/auth/types"
 import { featureFlagsService } from "@/services/feature-flags"
+import { MarketplaceTrustStore, setActiveMarketplaceTrustStore } from "@/services/htmlPreview/marketplaceTrustStore"
 import { PreviewCommandWatcher } from "@/services/htmlPreview/PreviewCommandWatcher"
 import { PreviewSessionService } from "@/services/htmlPreview/PreviewSessionService"
 import { getDistinctId } from "@/services/logging/distinctId"
@@ -229,6 +230,9 @@ export class Controller {
 
 		// Owns artifact registration (file + inline) for the HTML preview panel.
 		this.htmlPreviewService = new ArtifactPreviewService(context)
+		// Marketplace trust (verified index hashes and the learner's consent) lives in host storage, not in
+		// a file under ~/.aihydro that the agent's file tools can write.
+		setActiveMarketplaceTrustStore(new MarketplaceTrustStore(context.globalState))
 		this.htmlPreviewService.onChange(this.onArtifactChange)
 		this.artifactKernelService = new ArtifactKernelService(context)
 		context.subscriptions.push({ dispose: () => this.artifactKernelService.dispose() })

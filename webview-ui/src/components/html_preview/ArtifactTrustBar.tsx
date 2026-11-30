@@ -18,9 +18,11 @@ interface ArtifactTrustBarProps {
 	onAllow: () => void
 	onRevoke: () => void
 	/**
-	 * Opens the "Install Learning Pack" flow. Offered only on a read-only course copy (an unsigned catalogue
-	 * module), as host chrome: it needs a real, trusted click, so document script can never trigger it, and the
-	 * flow it opens still asks the user to approve before anything is installed.
+	 * Opens the "Install Learning Pack" flow. Offered only on a read-only course copy that has no marketplace
+	 * verdict (an unsigned catalogue module): a marketplace course is fixed by reinstalling it from the
+	 * marketplace, not by a pack that may not exist. It is host chrome: it needs a real, trusted click, so
+	 * document script can never trigger it, and the flow it opens still asks the user to approve before
+	 * anything is installed.
 	 */
 	onInstallPack?: () => void
 }
@@ -72,7 +74,7 @@ export const ArtifactTrustBar: React.FC<ArtifactTrustBarProps> = ({ trust, busy,
 				{trust.source === "document" && !trust.integrityFailure ? <strong>This is a static document. </strong> : null}
 				{detail}
 			</span>
-			{trust.source === "unsigned-module" && trust.marketplace?.state !== "tampered" && onInstallPack && (
+			{trust.source === "unsigned-module" && !trust.marketplace && onInstallPack && (
 				<button
 					data-testid="artifact-trust-install-pack"
 					onClick={(event) => {

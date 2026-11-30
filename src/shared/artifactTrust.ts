@@ -162,12 +162,15 @@ export function describeArtifactTrust(state: ArtifactTrustState): { label: strin
 					detail: "This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace.",
 				}
 			}
+			if (state.marketplace?.state === "unverifiable") {
+				return {
+					label: "Read-only course copy",
+					detail: "This copy could not be checked against the marketplace catalogue, so AI-Hydro will not run its Python. Reinstall it from the marketplace to verify it.",
+				}
+			}
 			return {
 				label: "Read-only course copy",
-				detail:
-					state.marketplace?.state === "unverifiable"
-						? "This copy could not be checked against the marketplace catalogue, so AI-Hydro will not run its Python. Reinstall it from the marketplace to verify it, or install the signed Learning Pack to run cells."
-						: "This copy was downloaded without a signature, so AI-Hydro will not run its Python. Install the signed Learning Pack to run cells.",
+				detail: "This copy was downloaded without a signature, so AI-Hydro will not run its Python. Install the signed Learning Pack to run cells.",
 			}
 		default:
 			return {

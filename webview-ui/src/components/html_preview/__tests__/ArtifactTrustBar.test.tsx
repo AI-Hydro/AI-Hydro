@@ -104,8 +104,10 @@ describe("ArtifactTrustBar", () => {
 			)
 			expect(readArtifactTrust({ trustSource: "unsigned-module", executionAllowed: "true" }).canExecute).toBe(false)
 			expect(screen.getByTestId("artifact-trust-badge")).toHaveTextContent("Read-only course copy")
-			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent("Reinstall it from the marketplace to verify it")
+			expect(screen.getByTestId("artifact-trust-bar")).toHaveTextContent("Reinstall it from the marketplace to verify it.")
+			expect(screen.getByTestId("artifact-trust-bar")).not.toHaveTextContent("Learning Pack")
 			expect(screen.queryByTestId("artifact-trust-allow")).not.toBeInTheDocument()
+			expect(screen.queryByTestId("artifact-trust-install-pack")).not.toBeInTheDocument()
 		})
 	})
 

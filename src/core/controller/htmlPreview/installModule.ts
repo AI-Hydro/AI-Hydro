@@ -4,10 +4,11 @@ import { InstallModuleResponse as InstallModuleResponseProto } from "@shared/pro
 import * as fs from "fs/promises"
 import * as path from "path"
 import { sha256Hex } from "@/services/htmlPreview/marketplaceIndex"
+import { getActiveMarketplaceTrustStore, scopeKey } from "@/services/htmlPreview/marketplaceTrustStore"
 import type { ModuleRegistryEntry } from "@/services/htmlPreview/moduleRegistry"
 import { MarketplaceRecognitionService } from "@/services/recognition/MarketplaceRecognitionService"
 import type { Controller } from "../index"
-import { fetchIndexHashes, fetchVerifiedBytes } from "./marketplaceFetch"
+import { fetchIndexLookup, fetchVerifiedBytes, type IndexLookup, notifyReadOnlyInstall } from "./marketplaceFetch"
 import { assertTrustedModuleContentUrl, MAX_MODULE_BYTES, resolveContainedInstallDir } from "./marketplaceUrlAllowlist"
 
 export async function installModule(controller: Controller, request: InstallModuleRequest): Promise<InstallModuleResponse> {
@@ -20,11 +21,15 @@ export async function installModule(controller: Controller, request: InstallModu
 
 		// Verify the exact bytes against the index hash (when the index has one) before anything is
 		// written. No hash for this URL: installed, but it stays read-only.
+		let lookup: IndexLookup = { status: "no-hashes" }
 		const { bytes, verifiedSha256, hashes } = await fetchVerifiedBytes(
 			downloadUrl,
 			"installModule downloadUrl",
 			MAX_MODULE_BYTES,
-			() => fetchIndexHashes("modules", moduleId),
+			async () => {
+				lookup = await fetchIndexLookup("modules", moduleId)
+				return lookup.hashes
+			},
 		)
 		await fs.writeFile(localPath, bytes)
 		const sha256 = sha256Hex(bytes)
@@ -37,7 +42,6 @@ export async function installModule(controller: Controller, request: InstallModu
 		} catch {
 			// registry doesn't exist yet — start fresh
 		}
-		const previous = registry[moduleId]
 		registry[moduleId] = {
 			id: moduleId,
 			title,
@@ -45,12 +49,17 @@ export async function installModule(controller: Controller, request: InstallModu
 			installedAt: new Date().toISOString(),
 			version,
 			sha256,
-			// Recorded only when the bytes were verified. A stale consent from an earlier version is kept
-			// on purpose: it no longer matches contentSha256, so the learner is asked again ("updated").
-			...(verifiedSha256 && hashes ? { indexSha256: verifiedSha256, contentSha256: hashes.contentSha256 } : {}),
-			...(previous?.consent ? { consent: previous.consent } : {}),
+			// Display only. The hash the host trusts (and any consent) goes to host storage below.
+			...(verifiedSha256 ? { indexSha256: verifiedSha256 } : {}),
 		}
 		await fs.writeFile(registryPath, JSON.stringify(registry, null, 2))
+
+		// Trusted hash into host storage (globalState). An earlier consent is kept but only applies while it
+		// equals the new content_sha256, which is what triggers re-consent on an update.
+		const verified =
+			verifiedSha256 && hashes ? { contentSha256: hashes.contentSha256, files: { [moduleId]: verifiedSha256 } } : undefined
+		await getActiveMarketplaceTrustStore()?.recordInstall(scopeKey("module", moduleId), verified)
+		if (!verified) notifyReadOnlyInstall(lookup.status, "module")
 
 		// Open in preview
 		const { PreviewHtmlRequest } = await import("@shared/proto/cline/html_preview")

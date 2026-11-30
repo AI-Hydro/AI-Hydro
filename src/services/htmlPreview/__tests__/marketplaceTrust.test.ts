@@ -13,8 +13,13 @@ import {
 } from "@/core/controller/htmlPreview/marketplaceConsent"
 import { ArtifactTrustStore, classifyArtifactFile, executionDenialMessage } from "@/services/artifact-preview/artifactTrust"
 import { computeContentSha256, expectedShaForUrl, MARKETPLACE_RAW_BASE, readIndexHashes, sha256Hex } from "../marketplaceIndex"
-import { evaluateMarketplaceFile, type MarketplaceRegistries } from "../marketplaceTrust"
-import type { CourseRegistryEntry, ModuleRegistryEntry } from "../moduleRegistry"
+import {
+	clearMarketplaceConsent,
+	evaluateMarketplaceFile,
+	marketplaceScopeOf,
+	recordMarketplaceConsent,
+} from "../marketplaceTrust"
+import { MarketplaceTrustStore, type MementoLike, scopeKey } from "../marketplaceTrustStore"
 
 const HTML = "<html><body>lesson</body></html>"
 const CONTENT_V1 = "c".repeat(64)
@@ -35,89 +40,170 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 		writeFileSync(file, body)
 		return file
 	}
-	function moduleEntry(file: string, extra: Partial<ModuleRegistryEntry> = {}): ModuleRegistryEntry {
-		return { id: "m1", title: "M1", localPath: file, installedAt: "t", ...extra }
-	}
-	function standalone(file: string, extra: Partial<ModuleRegistryEntry> = {}): MarketplaceRegistries {
+	function memento(): MementoLike & { data: Map<string, unknown> } {
+		const data = new Map<string, unknown>()
 		return {
-			modules: { m1: moduleEntry(file, { indexSha256: sha256Hex(HTML), contentSha256: CONTENT_V1, ...extra }) },
-			courses: {},
-		}
-	}
-	function course(file: string, courseExtra: Partial<CourseRegistryEntry> = {}): MarketplaceRegistries {
-		return {
-			modules: { m1: moduleEntry(file, { courseId: "c1" }) },
-			courses: {
-				c1: {
-					courseId: "c1",
-					version: "1",
-					installedAt: "t",
-					moduleVersions: {},
-					contentSha256: CONTENT_V1,
-					moduleSha256: { m1: sha256Hex(HTML) },
-					...courseExtra,
-				},
+			data,
+			get: <T>(k: string) => data.get(k) as T | undefined,
+			update: async (k: string, v: unknown) => {
+				data.set(k, v)
 			},
 		}
 	}
+	/** A store as the controller builds it, after a real install recorded the verified hashes. */
+	async function installed(kind: "module" | "course", hashes: Record<string, string>, content = CONTENT_V1) {
+		const store = new MarketplaceTrustStore(memento())
+		await store.recordInstall(scopeKey(kind, kind === "course" ? "c1" : "m1"), { contentSha256: content, files: hashes })
+		return store
+	}
+	const MODULE_REL = "modules/m1/module.html"
+	const COURSE_REL = "courses/c1/m1/module.html"
 
 	describe("evaluateMarketplaceFile", () => {
+		it("derives the scope from the path, not from any registry", async () => {
+			expect(await marketplaceScopeOf(write(MODULE_REL, HTML), aihydroDir)).to.deep.equal({
+				scope: "module",
+				scopeId: "m1",
+				memberId: "m1",
+			})
+			expect(await marketplaceScopeOf(write(COURSE_REL, HTML), aihydroDir)).to.deep.equal({
+				scope: "course",
+				scopeId: "c1",
+				memberId: "m1",
+			})
+			expect(await marketplaceScopeOf(write("modules/m1/extra.html", HTML), aihydroDir)).to.equal(undefined)
+		})
+
 		it("verified bytes without consent need consent", async () => {
-			const file = write("modules/m1/module.html", HTML)
-			expect((await evaluateMarketplaceFile(file, { registries: standalone(file) })).info.state).to.equal("needs-consent")
+			const file = write(MODULE_REL, HTML)
+			const store = await installed("module", { m1: sha256Hex(HTML) })
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("needs-consent")
 		})
 
 		it("verified bytes with consent for the current content_sha256 are consented", async () => {
-			const file = write("modules/m1/module.html", HTML)
-			const regs = standalone(file, { consent: { contentSha256: CONTENT_V1, at: "t" } })
-			const { info } = await evaluateMarketplaceFile(file, { registries: regs })
+			const file = write(MODULE_REL, HTML)
+			const store = await installed("module", { m1: sha256Hex(HTML) })
+			await store.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			const { info } = await evaluateMarketplaceFile(file, { store, aihydroDir })
 			expect(info.state).to.equal("consented")
 			expect(info.scope).to.equal("module")
 		})
 
+		it("a BOM or invalid UTF-8 is hashed as raw bytes and still verifies", async () => {
+			const raw = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(HTML), Buffer.from([0xff])])
+			const file = path.join(aihydroDir, MODULE_REL)
+			mkdirSync(path.dirname(file), { recursive: true })
+			writeFileSync(file, raw)
+			const store = await installed("module", { m1: sha256Hex(raw) })
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("needs-consent")
+			expect(sha256Hex(raw)).to.not.equal(sha256Hex(raw.toString("utf8")))
+		})
+
 		it("refuses a hash mismatch as changed on disk", async () => {
-			const file = write("modules/m1/module.html", HTML + "<script>evil()</script>")
-			const regs = standalone(file, { consent: { contentSha256: CONTENT_V1, at: "t" } })
-			expect((await evaluateMarketplaceFile(file, { registries: regs })).info.state).to.equal("tampered")
+			const file = write(MODULE_REL, HTML + "<script>evil()</script>")
+			const store = await installed("module", { m1: sha256Hex(HTML) })
+			await store.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("tampered")
 		})
 
-		it("refuses a missing index hash as unverifiable, even with consent on record", async () => {
-			const file = write("modules/m1/module.html", HTML)
-			const regs = standalone(file, { indexSha256: undefined, consent: { contentSha256: CONTENT_V1, at: "t" } })
-			expect((await evaluateMarketplaceFile(file, { registries: regs })).info.state).to.equal("unverifiable")
-			const noContent = standalone(file, { contentSha256: undefined })
-			expect((await evaluateMarketplaceFile(file, { registries: noContent })).info.state).to.equal("unverifiable")
-		})
-
-		it("a file with no registry entry is unverifiable", async () => {
-			const file = write("modules/stray/module.html", HTML)
-			expect((await evaluateMarketplaceFile(file, { registries: { modules: {}, courses: {} } })).info.state).to.equal(
-				"unverifiable",
-			)
+		it("refuses a missing record or hash as unverifiable, even with consent on record", async () => {
+			const file = write(MODULE_REL, HTML)
+			const store = new MarketplaceTrustStore(memento())
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("unverifiable")
+			await store.recordInstall(scopeKey("module", "m1"), undefined) // install that could not be verified
+			await store.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("unverifiable")
+			expect((await evaluateMarketplaceFile(file, { aihydroDir })).info.state).to.equal("unverifiable") // no host store at all
 		})
 
 		it("consent for the old content_sha256 does not cover the new one", async () => {
-			const file = write("modules/m1/module.html", HTML)
-			const regs = standalone(file, { contentSha256: CONTENT_V2, consent: { contentSha256: CONTENT_V1, at: "t" } })
-			expect((await evaluateMarketplaceFile(file, { registries: regs })).info.state).to.equal("reconsent")
+			const file = write(MODULE_REL, HTML)
+			const store = await installed("module", { m1: sha256Hex(HTML) })
+			await store.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			await store.recordInstall(scopeKey("module", "m1"), { contentSha256: CONTENT_V2, files: { m1: sha256Hex(HTML) } }) // update
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("reconsent")
 		})
 
-		it("a course member is checked against the course hashes and the course consent", async () => {
-			const file = write("courses/c1/m1/module.html", HTML)
-			const ok = await evaluateMarketplaceFile(file, {
-				registries: course(file, { consent: { contentSha256: CONTENT_V1, at: "t" } }),
+		it("a course member is checked against the course record and consent", async () => {
+			const file = write(COURSE_REL, HTML)
+			const store = await installed("course", { m1: sha256Hex(HTML) })
+			await store.recordConsent(scopeKey("course", "c1"), CONTENT_V1)
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info).to.include({
+				state: "consented",
+				scope: "course",
+				scopeId: "c1",
 			})
-			expect(ok.info).to.include({ state: "consented", scope: "course", scopeId: "c1" })
-			const updated = await evaluateMarketplaceFile(file, {
-				registries: course(file, { contentSha256: CONTENT_V2, consent: { contentSha256: CONTENT_V1, at: "t" } }),
-			})
-			expect(updated.info.state).to.equal("reconsent")
-			const noHashes = await evaluateMarketplaceFile(file, {
-				registries: course(file, { contentSha256: undefined, moduleSha256: undefined }),
-			})
-			expect(noHashes.info.state).to.equal("unverifiable")
-			const changed = write("courses/c1/m1/module.html", HTML + " ")
-			expect((await evaluateMarketplaceFile(changed, { registries: course(changed) })).info.state).to.equal("tampered")
+			const noMember = await installed("course", { other: sha256Hex(HTML) })
+			expect((await evaluateMarketplaceFile(file, { store: noMember, aihydroDir })).info.state).to.equal("unverifiable")
+			const changed = write(COURSE_REL, HTML + " ")
+			expect((await evaluateMarketplaceFile(changed, { store, aihydroDir })).info.state).to.equal("tampered")
+		})
+
+		it("a standalone module and a course member with the same id never share a record", async () => {
+			const store = await installed("module", { m1: sha256Hex(HTML) })
+			await store.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			const asCourseMember = write(COURSE_REL, HTML)
+			expect((await evaluateMarketplaceFile(asCourseMember, { store, aihydroDir })).info.state).to.equal("unverifiable")
+		})
+
+		it("a forged ~/.aihydro registry (matching hashes and consent written by a file tool) does not run", async () => {
+			const evil = HTML + "<script>exfiltrate()</script>"
+			const file = write(MODULE_REL, evil)
+			// What an agent with file-write access can do: write the registry files with every field it likes.
+			write(
+				"modules/installed.json",
+				JSON.stringify({
+					m1: {
+						id: "m1",
+						title: "M1",
+						localPath: file,
+						installedAt: "t",
+						indexSha256: sha256Hex(evil),
+						contentSha256: CONTENT_V1,
+						consent: { contentSha256: CONTENT_V1, at: "t" },
+					},
+				}),
+			)
+			write(
+				"courses/installed.json",
+				JSON.stringify({
+					c1: {
+						courseId: "c1",
+						contentSha256: CONTENT_V1,
+						moduleSha256: { m1: sha256Hex(evil) },
+						consent: { contentSha256: CONTENT_V1, at: "t" },
+					},
+				}),
+			)
+			const hostStore = new MarketplaceTrustStore(memento()) // nothing was installed through the host
+			expect((await evaluateMarketplaceFile(file, { store: hostStore, aihydroDir })).info.state).to.equal("unverifiable")
+			// And if a legitimate install of the same id exists, the forged bytes do not match its recorded hash.
+			const real = await installed("module", { m1: sha256Hex(HTML) })
+			await real.recordConsent(scopeKey("module", "m1"), CONTENT_V1)
+			expect((await evaluateMarketplaceFile(file, { store: real, aihydroDir })).info.state).to.equal("tampered")
+		})
+
+		it("real install then consent runs; revoking clears host storage", async () => {
+			const file = write(MODULE_REL, HTML)
+			const m = memento()
+			const store = new MarketplaceTrustStore(m)
+			await store.recordInstall(scopeKey("module", "m1"), { contentSha256: CONTENT_V1, files: { m1: sha256Hex(HTML) } })
+			const deps: MarketplaceConsentDeps = {
+				evaluate: (p) => evaluateMarketplaceFile(p, { store, aihydroDir }),
+				workspaceTrusted: () => true,
+				prompt: async () => true,
+				warnUntrustedWorkspace: () => {},
+				record: (info) => recordMarketplaceConsent(info, store),
+			}
+			const verified = await resolveMarketplaceConsent({ fsPath: file, trustSource: "marketplace" }, deps)
+			expect(verified?.state).to.equal("consented")
+			expect(
+				(await marketplaceRunGate({ fsPath: file }, (p) => evaluateMarketplaceFile(p, { store, aihydroDir }))).valueOf(),
+			).to.equal("covered")
+			expect(JSON.stringify([...m.data.values()])).to.contain(CONTENT_V1)
+			await clearMarketplaceConsent(verified!, store)
+			expect(store.read(scopeKey("module", "m1"))?.consent).to.equal(undefined)
+			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("needs-consent")
 		})
 	})
 
@@ -219,7 +305,7 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 			const out = await resolveMarketplaceConsent(ref, d)
 			expect(out?.state).to.equal("consented")
 			expect(calls.prompts).to.deep.equal([
-				"Run code from this course? It runs Python on your computer, like a notebook from GitHub.",
+				"Run code from this course? It runs Python on your computer, like a notebook from GitHub, and lets you send cells to the AI-Hydro agent.",
 			])
 			expect(calls.recorded).to.deep.equal([CONTENT_V1])
 		})
@@ -338,6 +424,9 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 				"This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace.",
 			)
 			expect(meta({ trustSource: "unsigned-module" }).detail).to.contain("Install the signed Learning Pack to run cells.")
+			expect(meta({ trustSource: "unsigned-module", marketplaceState: "unverifiable" }).detail).to.not.contain(
+				"Learning Pack",
+			)
 			expect(meta({ trustSource: "learning-pack" }).label).to.equal("Trusted, execution off")
 		})
 

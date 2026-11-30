@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import * as path from "node:path"
 import type { ArtifactTrustSource, MarketplaceTrustInfo } from "@shared/artifactTrust"
 import * as vscode from "vscode"
+import { sha256Hex } from "@/services/htmlPreview/marketplaceIndex"
 import { spelledRootStillResolves } from "@/services/learning-pack/runtimeIntegration"
 import { ArtifactTrustStore } from "./artifactTrust"
 import { type DetectedMode, detectMode } from "./detectMode"
@@ -120,9 +121,9 @@ export class ArtifactPreviewService {
 		trustSource?: ArtifactTrustSource
 		marketplace?: MarketplaceTrustInfo
 		/**
-		 * For a "marketplace" file: the index sha256 the exact snapshot rendered (and later allowed)
-		 * must equal. Checked on the decoded snapshot itself, so a file swapped between the on-disk
-		 * check and this read can never be rendered as a trusted document.
+		 * For a "marketplace" file: the index sha256 the exact bytes rendered (and later allowed)
+		 * must equal. Checked on the raw bytes of the read that produces the snapshot, so a file
+		 * swapped between the on-disk check and this read can never be rendered as trusted.
 		 */
 		marketplaceExpectedSha256?: string
 	}): Promise<ArtifactRef> {
@@ -155,8 +156,9 @@ export class ArtifactPreviewService {
 		let trustSource = opts.trustSource
 		let marketplace = opts.marketplace
 		if (trustSource === "marketplace") {
-			const snapshotSha = createHash("sha256").update(html, "utf8").digest("hex")
-			if (!opts.marketplaceExpectedSha256 || snapshotSha !== opts.marketplaceExpectedSha256) {
+			// Hash the raw bytes of this very read (a BOM or invalid UTF-8 survives); the rendered `html`
+			// is decoded from the same bytes, so what is verified is what is shown.
+			if (!opts.marketplaceExpectedSha256 || sha256Hex(bytes) !== opts.marketplaceExpectedSha256) {
 				trustSource = "unsigned-module"
 				marketplace = marketplace ? { ...marketplace, state: "tampered" } : undefined
 			}
