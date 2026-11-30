@@ -11,9 +11,3 @@ export const DRAFT_AI_REVIEW_LABEL = "Draft — AI-assisted review only"
 
 export const DRAFT_AI_REVIEW_TITLE =
 	"No human scientific review has been recorded for this content. It was prepared and checked with AI assistance only."
-
-/** "Student edition" / "Instructor edition", with " · v<version>" when the version is known. */
-export function editionLabel(edition: string, version?: string): string {
-	const base = edition === "instructor" ? "Instructor edition" : "Student edition"
-	return version ? `${base} · v${version}` : base
-}

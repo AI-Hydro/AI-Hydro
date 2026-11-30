@@ -383,7 +383,6 @@ describe("chrome wiring", () => {
 							courseId: "c",
 							edition: "student",
 							moduleId: "m2",
-							version: "0.1.0",
 							buildKind: "development",
 						}}
 						progress={progress}

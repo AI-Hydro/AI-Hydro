@@ -159,13 +159,13 @@ describe("CourseHeader module metadata", () => {
 		expect(screen.queryByText("Canonical")).not.toBeInTheDocument()
 	})
 
-	it("renders an installed-edition chip with version when packScope is present", () => {
+	it("renders no edition or version chip for an installed pack (edition-centric UI was dropped, ADR-010)", () => {
 		const packScope: LearningPackScope = {
 			packId: "hmfp",
 			courseId: course.courseId,
 			edition: "student",
 			moduleId: "module-1",
-			version: "1.2.0",
+			buildKind: "release",
 		}
 		render(
 			<CourseHeader
@@ -176,7 +176,9 @@ describe("CourseHeader module metadata", () => {
 				progress={progressHook(vi.fn().mockResolvedValue(null))}
 			/>,
 		)
-		expect(screen.getByText("Student edition \u00b7 v1.2.0")).toBeInTheDocument()
+		expect(screen.queryByText(/edition/i)).not.toBeInTheDocument()
+		expect(screen.queryByText(/\bv\d/)).not.toBeInTheDocument()
+		expect(screen.getByText("Draft")).toBeInTheDocument()
 	})
 
 	it("renders no installed-edition chip for a generic (non-pack) course", () => {
@@ -209,7 +211,6 @@ describe("CourseHeader module metadata", () => {
 			courseId: course.courseId,
 			edition: "student",
 			moduleId: "module-1",
-			version: "0.1.0-dev",
 			buildKind: "development",
 		}
 		render(
@@ -222,7 +223,6 @@ describe("CourseHeader module metadata", () => {
 			/>,
 		)
 		expect(screen.getByText("Draft")).toBeInTheDocument()
-		expect(screen.getByText("Student edition \u00b7 v0.1.0-dev")).toBeInTheDocument()
 	})
 
 	it("never shows Official for a course header", () => {
@@ -263,7 +263,6 @@ describe("CourseHeader module metadata", () => {
 			courseId: course.courseId,
 			edition: "student",
 			moduleId: "module-1",
-			version: "1.0.0",
 		}
 		const { unmount } = render(
 			<CourseHeader
@@ -286,25 +285,5 @@ describe("CourseHeader module metadata", () => {
 			/>,
 		)
 		expect(screen.getByText("Draft").getAttribute("title")).toMatch(/No human scientific review is recorded/)
-	})
-
-	it("uses a neutral package icon, not a verified mark, for the edition chip", () => {
-		const { container } = render(
-			<CourseHeader
-				course={course}
-				currentModuleId="module-1"
-				onNavigate={vi.fn()}
-				packScope={{
-					packId: "hmfp",
-					courseId: course.courseId,
-					edition: "student",
-					moduleId: "module-1",
-					version: "1.0.0",
-				}}
-				progress={progressHook(vi.fn().mockResolvedValue(null))}
-			/>,
-		)
-		expect(container.querySelector(".codicon-package")).not.toBeNull()
-		expect(container.querySelector(".codicon-verified-filled")).toBeNull()
 	})
 })

@@ -19,15 +19,13 @@ export interface InstalledLearningPackScope {
 }
 
 export interface InstalledLearningPackProvenance {
-	readonly sourceCommit: string
 	readonly buildKind: string
 }
 
 export interface InstalledLearningPackArtifact {
 	readonly scope: InstalledLearningPackScope
 	readonly installationRoot: string
-	readonly version: string
-	/** null when provenance/provenance.json is missing or malformed: a badge omission, not a load failure. */
+	/** null when provenance/provenance.json is missing or malformed: a Draft-reason omission, not a load failure. */
 	readonly provenance: InstalledLearningPackProvenance | null
 }
 
@@ -135,7 +133,7 @@ function activeRoot(root: string, active: InstalledLearningPackVersion): string 
 
 /**
  * Best-effort read of the pack's own provenance/provenance.json for chrome
- * display (edition/version/source-commit chip). Deliberately tolerant: a
+ * display (the Draft badge's development-build reason). Deliberately tolerant: a
  * missing or malformed file just omits the detail and never blocks the module.
  * Signature and integrity were already verified before this runs; this is
  * redisplay, not re-verification.
@@ -146,11 +144,8 @@ async function readProvenance(installationRoot: string): Promise<InstalledLearni
 			string,
 			unknown
 		>
-		const { sourceCommit, buildKind } = raw
-		if (typeof sourceCommit !== "string" || typeof buildKind !== "string" || !sourceCommit || !buildKind) {
-			return null
-		}
-		return { sourceCommit, buildKind }
+		const { buildKind } = raw
+		return typeof buildKind === "string" && buildKind ? { buildKind } : null
 	} catch {
 		return null
 	}
@@ -200,7 +195,6 @@ export async function resolveInstalledLearningPackStatus(
 				kind: "verified",
 				artifact: Object.freeze({
 					installationRoot: installation,
-					version: record.active.version,
 					provenance: await readProvenance(installation),
 					scope: Object.freeze({
 						packId,
@@ -299,7 +293,7 @@ export async function resolveInstalledLearningPackScope(
 
 export function learningPackArtifactMetadata(
 	scope: InstalledLearningPackScope,
-	provenanceInfo?: { version?: string; provenance?: InstalledLearningPackProvenance | null },
+	provenance?: InstalledLearningPackProvenance | null,
 ): Readonly<Record<string, string>> {
 	return Object.freeze({
 		artifactKind: LEARNING_PACK_ARTIFACT_KIND,
@@ -307,13 +301,7 @@ export function learningPackArtifactMetadata(
 		learningPackCourseId: scope.courseId,
 		learningPackEdition: scope.edition,
 		learningPackModuleId: scope.moduleId,
-		...(provenanceInfo?.version ? { learningPackVersion: provenanceInfo.version } : {}),
-		...(provenanceInfo?.provenance
-			? {
-					learningPackSourceCommit: provenanceInfo.provenance.sourceCommit,
-					learningPackBuildKind: provenanceInfo.provenance.buildKind,
-				}
-			: {}),
+		...(provenance ? { learningPackBuildKind: provenance.buildKind } : {}),
 	})
 }
 

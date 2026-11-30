@@ -121,37 +121,28 @@ describe("Learning Pack runtime integration", () => {
 		assert.equal(fallback.scope.moduleId, "water-balance")
 	})
 
-	it("surfaces installed-edition version and provenance for chrome display", async () => {
+	it("surfaces the pack build kind so the header can say why it shows Draft", async () => {
 		const { root, module } = await fixture()
 		const artifact = await resolveInstalledLearningPackArtifact(module, root, { verifyIntegrity: false })
-		assert.equal(artifact?.version, "1.0.0")
-		assert.deepEqual(artifact?.provenance, { sourceCommit: "a".repeat(40), buildKind: "release" })
-
-		const metadata = learningPackArtifactMetadata(artifact!.scope, {
-			version: artifact!.version,
-			provenance: artifact!.provenance,
-		})
-		assert.equal(metadata.learningPackVersion, "1.0.0")
-		assert.equal(metadata.learningPackSourceCommit, "a".repeat(40))
+		assert.deepEqual(artifact?.provenance, { buildKind: "release" })
+		const metadata = learningPackArtifactMetadata(artifact!.scope, artifact!.provenance)
 		assert.equal(metadata.learningPackBuildKind, "release")
+		assert.equal("learningPackVersion" in metadata, false)
+		assert.equal("learningPackSourceCommit" in metadata, false)
 	})
 
-	it("omits provenance fields rather than failing when provenance.json is missing or malformed", async () => {
+	it("omits the build kind rather than failing when provenance.json is missing or malformed", async () => {
 		const missing = await fixture({ provenance: null })
 		const missingArtifact = await resolveInstalledLearningPackArtifact(missing.module, missing.root, {
 			verifyIntegrity: false,
 		})
 		assert.equal(missingArtifact?.provenance, null)
-		assert.equal(missingArtifact?.version, "1.0.0")
-		const missingMetadata = learningPackArtifactMetadata(missingArtifact!.scope, {
-			version: missingArtifact!.version,
-			provenance: missingArtifact!.provenance,
-		})
-		assert.equal("learningPackSourceCommit" in missingMetadata, false)
-		assert.equal("learningPackBuildKind" in missingMetadata, false)
-		assert.equal(missingMetadata.learningPackVersion, "1.0.0")
+		assert.equal(
+			"learningPackBuildKind" in learningPackArtifactMetadata(missingArtifact!.scope, missingArtifact!.provenance),
+			false,
+		)
 
-		const malformed = await fixture({ provenance: { sourceCommit: 12345, buildKind: "release" } })
+		const malformed = await fixture({ provenance: { buildKind: 12345 } })
 		const malformedArtifact = await resolveInstalledLearningPackArtifact(malformed.module, malformed.root, {
 			verifyIntegrity: false,
 		})

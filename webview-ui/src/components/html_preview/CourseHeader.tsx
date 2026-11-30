@@ -20,14 +20,13 @@ import type { LearningPackScope } from "./installedPackCsp"
 import type { CourseManifest, CourseModuleStatus } from "./useCourse"
 import { type CourseProgressHook, canAccessCourseModule } from "./useCourseProgress"
 import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
-import { editionLabel } from "./reviewLabels"
 
 interface CourseHeaderProps {
 	course: CourseManifest
 	currentModuleId: string | null
 	progress: CourseProgressHook
 	onNavigate: (moduleId: string) => void
-	/** Set when the active module comes from an installed Learning Pack; renders an edition/provenance chip. */
+	/** Set when the active module comes from an installed Learning Pack; drives the Draft badge and its reason. */
 	packScope?: LearningPackScope | null
 }
 
@@ -80,22 +79,6 @@ function draftReason(
 		return "No human scientific review is recorded for this installed pack \u2014 treated as Draft"
 	}
 	return null
-}
-
-const PackProvenanceChip: React.FC<{ scope: LearningPackScope }> = ({ scope }) => {
-	const title = [
-		`Installed Learning Pack: ${scope.packId}`,
-		scope.buildKind ? `build: ${scope.buildKind}` : null,
-		scope.sourceCommit ? `source: ${scope.sourceCommit}` : null,
-	]
-		.filter(Boolean)
-		.join(" \u00b7 ")
-	return (
-		<span style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }} title={title}>
-			<span className="codicon codicon-package" style={{ fontSize: 11, color: chrome.textDesc }} />
-			<span style={{ color: chrome.textDesc }}>{editionLabel(scope.edition, scope.version)}</span>
-		</span>
-	)
 }
 
 export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModuleId, progress, onNavigate, packScope }) => {
@@ -187,7 +170,6 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 				</span>
 				<strong style={{ color: ACCENT, fontWeight: 700, letterSpacing: 0.2 }}>{course.title}</strong>
 				{draftTitle && <DraftBadge title={draftTitle} />}
-				{packScope && <PackProvenanceChip scope={packScope} />}
 				{authorsLine && <span style={{ fontSize: 11, color: chrome.textDesc }}>· {authorsLine}</span>}
 				{course.version && <span style={{ fontSize: 11, color: chrome.textDesc }}>· v{course.version}</span>}
 				{course.estimatedHours !== undefined && (

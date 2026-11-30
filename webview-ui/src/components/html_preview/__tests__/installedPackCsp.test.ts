@@ -66,7 +66,7 @@ describe("installed Learning Pack CSP", () => {
 		expect(secured).not.to.contain("evil.invalid")
 	})
 
-	it("threads optional version and provenance metadata into the scope when present", () => {
+	it("threads the optional build kind into the scope when present", () => {
 		const withProvenance = makeItem({
 			metadata: {
 				artifactKind: "learning-pack-v1",
@@ -74,8 +74,6 @@ describe("installed Learning Pack CSP", () => {
 				learningPackCourseId: "hydrologic-modeling",
 				learningPackEdition: "student",
 				learningPackModuleId: "water-balance",
-				learningPackVersion: "1.2.0",
-				learningPackSourceCommit: "a".repeat(40),
 				learningPackBuildKind: "release",
 			},
 		})
@@ -84,13 +82,11 @@ describe("installed Learning Pack CSP", () => {
 			courseId: "hydrologic-modeling",
 			edition: "student",
 			moduleId: "water-balance",
-			version: "1.2.0",
-			sourceCommit: "a".repeat(40),
 			buildKind: "release",
 		})
 	})
 
-	it("omits version and provenance fields for packs registered before this metadata existed", () => {
+	it("omits the build kind for packs registered before this metadata existed", () => {
 		const legacy = makeItem({
 			metadata: {
 				artifactKind: "learning-pack-v1",
@@ -107,8 +103,6 @@ describe("installed Learning Pack CSP", () => {
 			edition: "student",
 			moduleId: "water-balance",
 		})
-		expect(scope).not.to.have.property("version")
-		expect(scope).not.to.have.property("sourceCommit")
 		expect(scope).not.to.have.property("buildKind")
 	})
 })
