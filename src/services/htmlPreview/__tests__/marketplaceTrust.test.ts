@@ -11,6 +11,7 @@ import {
 	marketplaceRunGate,
 	resolveMarketplaceConsent,
 } from "@/core/controller/htmlPreview/marketplaceConsent"
+import { buildFileSnapshot } from "@/services/artifact-preview/ArtifactPreviewService"
 import { ArtifactTrustStore, classifyArtifactFile, executionDenialMessage } from "@/services/artifact-preview/artifactTrust"
 import { computeContentSha256, expectedShaForUrl, MARKETPLACE_RAW_BASE, readIndexHashes, sha256Hex } from "../marketplaceIndex"
 import {
@@ -204,6 +205,30 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 			await clearMarketplaceConsent(verified!, store)
 			expect(store.read(scopeKey("module", "m1"))?.consent).to.equal(undefined)
 			expect((await evaluateMarketplaceFile(file, { store, aihydroDir })).info.state).to.equal("needs-consent")
+		})
+	})
+
+	describe("snapshot of a verified marketplace file", () => {
+		it("renders exactly the verified bytes: a planted Quarto site is not inlined or rooted", async () => {
+			const page = `<html><head><script src="../site_libs/evil.js"></script><link rel="stylesheet" href="../site_libs/x.css"></head><body>lesson</body></html>`
+			const file = write("courses/c1/m1/module.html", page)
+			// Everything a Quarto site root needs, planted next to (and above) the module.
+			write("courses/c1/site_libs/evil.js", "window.pwned = true")
+			write("courses/c1/site_libs/x.css", "body{background:red}")
+			write("courses/c1/search.json", "[]")
+			write("courses/x.js", "window.pwned2 = true")
+			const bytes = Buffer.from(page)
+
+			const marketplace = await buildFileSnapshot(file, bytes, { isMarketplace: true })
+			expect(marketplace.html).to.equal(page)
+			expect(marketplace.localResourceRoot).to.equal(undefined)
+			expect(marketplace.isMultiFileSite).to.equal(false)
+			expect(marketplace.html).to.not.contain("pwned")
+
+			// The same layout for an ordinary document still gets the Quarto treatment (the guard is specific).
+			const ordinary = await buildFileSnapshot(file, bytes, { isMarketplace: false })
+			expect(ordinary.isMultiFileSite).to.equal(true)
+			expect(ordinary.html).to.contain("pwned")
 		})
 	})
 

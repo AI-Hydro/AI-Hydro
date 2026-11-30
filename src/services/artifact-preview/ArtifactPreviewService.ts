@@ -76,6 +76,39 @@ function trustSubject(ref: ArtifactRef): {
 /** Maximum on-disk artifact size we are willing to register. */
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024 // 50 MB
 
+/**
+ * Decode a file read into the document text the shell renders, and decide its resource root.
+ *
+ * Multi-file Quarto sites reference sibling-of-parent assets (../site_libs/...) via relative
+ * <link>/<script> tags. A nested srcdoc iframe cannot fetch those cross-origin `vscode-resource:`
+ * URLs (verified empirically, including that a `src`-navigated nested iframe hits VS Code's own frame
+ * protections), so the referenced stylesheets/scripts are inlined into the document text (see
+ * inlineRelativeAssets.ts) and the detected site directory is rooted too.
+ *
+ * Never for marketplace files: their trust is bound to the exact verified bytes, and inlining would
+ * pull unverified sibling files (a planted site_libs, search.json, ../x.js) into the trusted snapshot.
+ * They are decoded as they are and keep their own directory as the only root.
+ */
+export async function buildFileSnapshot(
+	fsPath: string,
+	bytes: Uint8Array,
+	opts: { isMarketplace: boolean; localResourceRoot?: string },
+): Promise<{ html: string; localResourceRoot?: string; isMultiFileSite: boolean }> {
+	let html = new TextDecoder("utf-8").decode(bytes)
+	let localResourceRoot = opts.localResourceRoot
+	let isMultiFileSite = false
+	if (!localResourceRoot && !opts.isMarketplace) {
+		const dirPath = path.dirname(fsPath)
+		const siteRoot = findQuartoSiteRoot(dirPath)
+		if (siteRoot && siteRoot !== dirPath) {
+			localResourceRoot = siteRoot
+			isMultiFileSite = true
+			html = await inlineRelativeAssets(html, dirPath)
+		}
+	}
+	return { html, localResourceRoot, isMultiFileSite }
+}
+
 export type ArtifactChangeKind = "added" | "updated" | "removed" | "cleared"
 export interface ArtifactChange {
 	kind: ArtifactChangeKind
@@ -130,29 +163,13 @@ export class ArtifactPreviewService {
 		const fileUri = vscode.Uri.file(path.resolve(opts.fsPath))
 		const bytes = await vscode.workspace.fs.readFile(fileUri)
 		this.assertSize(bytes.byteLength, fileUri.fsPath)
-		let html = new TextDecoder("utf-8").decode(bytes)
-		// Multi-file Quarto sites reference sibling-of-parent assets
-		// (../site_libs/…) via relative <link>/<script> tags. A nested srcdoc
-		// iframe cannot fetch those cross-origin `vscode-resource:` URLs at
-		// all — verified empirically, including that a `src`-navigated nested
-		// iframe pointed directly at the resource scheme hits VS Code's own
-		// frame protections instead (chrome-error, not just a blocked fetch).
-		// So instead of trying to make an external fetch succeed, inline the
-		// referenced stylesheets/scripts directly into the document text (see
-		// inlineRelativeAssets.ts) — no separate request, no cross-origin
-		// boundary to cross. Root the detected site directory too (harmless,
-		// and covers whatever this pass doesn't inline, e.g. images).
-		let localResourceRoot = opts.localResourceRoot
-		let isMultiFileSite = false
-		if (!localResourceRoot) {
-			const dirPath = path.dirname(fileUri.fsPath)
-			const siteRoot = findQuartoSiteRoot(dirPath)
-			if (siteRoot && siteRoot !== dirPath) {
-				localResourceRoot = siteRoot
-				isMultiFileSite = true
-				html = await inlineRelativeAssets(html, dirPath)
-			}
-		}
+		// A file under the marketplace install roots (opts.marketplace holds the host's verdict for it, whatever
+		// the state) renders exactly the bytes that are verified: no inlined siblings, no widened site root.
+		const isMarketplace = opts.trustSource === "marketplace" || opts.marketplace !== undefined
+		const { html, localResourceRoot, isMultiFileSite } = await buildFileSnapshot(fileUri.fsPath, bytes, {
+			isMarketplace,
+			localResourceRoot: opts.localResourceRoot,
+		})
 		let trustSource = opts.trustSource
 		let marketplace = opts.marketplace
 		if (trustSource === "marketplace") {
