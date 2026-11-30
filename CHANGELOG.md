@@ -11,6 +11,13 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ## [Unreleased]
 
+### Changed
+
+- **Learn chrome states review and edition honestly: "Draft — AI-assisted review only" replaces "Official" where no human has reviewed the content.** This matches the AGU ED003 limits wording ("The content is Draft; it has had AI-assisted review, and independent human review is pending"), which the product did not yet say.
+  - **Catalogue card.** `CourseCatalogItem` carries a new `scientific_review` string, read from `certification.scientific_review` (null, absent, blank and placeholder values all mean "no human review"). When it is empty the card shows the "Draft — AI-assisted review only" chip and suppresses the "Official" and "Reviewed" trust badges, whatever the catalogue's `trustLevel` says; a Community or Local badge still shows beside the chip. The Modules metadata (`trustLevel: "official"`) is not changed. Trust-badge colours now come from the chrome theme tokens, so they follow the VS Code theme. Proto change: `scientific_review = 32` (descriptor set regenerated).
+  - **Course header.** A course or module with `status: draft` (matched case-insensitively, so the book's `Draft` works), or an installed development-build pack, shows a "Draft" badge. An installed Learning Pack shows "Student edition · v<version>" (or "Instructor edition"), with the pack id, build kind and source commit in the tooltip. The extension reads the version and `provenance/provenance.json` after the integrity check passes; a missing or malformed provenance file only drops the tooltip detail. The edition and status UI is re-applied from PR #52, which this supersedes.
+  - Tests: `CourseHeader.test.tsx`, `CourseCardReview.test.tsx`, `useCourseStatus.test.ts`, `scientificReview.test.ts`, `runtimeIntegration.test.ts`; `chromeTheme.test.tsx` now sweeps the Draft chip and trust-badge tint pairs (>= 4.5:1) under Light Modern, Dark Modern, Dark HC and Light HC.
+
 ### Fixed
 
 - **Studio course-view chrome follows the VS Code theme (light, dark, high-contrast dark, high-contrast light).** Covered: course header, course navigator, kernel chip, cell toolbar, the Files sidebar (capability badges, selected-row text, "Remove all?" confirm, load toast, drop zone), the Edit Mode ribbon, the comments sidebar and the unsaved-edits modal. Their colours were a dark-only palette (`#00DDFF` course title 1.64:1, `#4ade80` completed marker 1.74:1, kernel "Ready" 1.86:1 on a white editor). They are now per-theme-kind tokens (`--aihydro-chrome-*`) published from the webview body theme class, so a theme switch needs no re-render. Not covered: the preview bar's `--vscode-charts-*` status text, lesson documents (lessons own their body) and the cell bridge.

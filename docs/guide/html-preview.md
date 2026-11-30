@@ -30,6 +30,14 @@ Studio can install ready-made interactive modules. Click **Open Module Marketpla
 
 One example in the catalog is *The Watershed: Where Rain Becomes Runoff*, which includes a 3-D scene of a real basin, the Fish River in Maine, built from the Copernicus GLO-30 DEM, that you can orbit and drop rain on. The catalog is a live listing and changes as modules are added, so browse it in the panel for the current set.
 
+### Review and edition labels
+
+Catalogue cards and the course header say what has and has not been reviewed:
+
+- **"Draft — AI-assisted review only"** appears on a course card when the catalogue records no human scientific review for it (`certification.scientific_review` is null or absent). While that chip shows, the card never displays "Official" or "Reviewed" on its own, whatever trust level the catalogue lists. The wording follows the AGU ED003 poster: the content is Draft, it has had AI-assisted review, and independent human review is pending.
+- **"Draft"** appears in the course header when `course.json` marks the course or the current module `"status": "draft"`, or when the open module comes from an installed development-build pack.
+- **"Student edition · v1.2.0"** (or "Instructor edition") appears in the course header for a module opened from an installed Learning Pack. Hover it for the pack id, build kind and source commit.
+
 ---
 
 ## Opening the Panel
