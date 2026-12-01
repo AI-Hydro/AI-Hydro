@@ -12,8 +12,8 @@ import {
 export function marketplaceConsentPrompt(info: Pick<MarketplaceTrustInfo, "state" | "scope">): string {
 	const what = info.scope === "course" ? "course" : "module"
 	return info.state === "reconsent"
-		? `This ${what} was updated. Run code from the new version?`
-		: `Run code from this ${what}? It runs Python on your computer, like a notebook from GitHub, and lets you send cells to the AI-Hydro agent.`
+		? `This ${what} was updated. Run code from the new version? It runs Python on your computer and lets you send this lesson's cells and errors to the AI-Hydro agent.`
+		: `Run code from this ${what}? It runs Python on your computer, like a notebook from GitHub, and lets you send this lesson's cells and errors to the AI-Hydro agent.`
 }
 
 export const RUN_CODE = "Run code"

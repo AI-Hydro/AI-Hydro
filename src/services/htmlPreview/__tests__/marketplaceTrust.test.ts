@@ -330,7 +330,7 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 			const out = await resolveMarketplaceConsent(ref, d)
 			expect(out?.state).to.equal("consented")
 			expect(calls.prompts).to.deep.equal([
-				"Run code from this course? It runs Python on your computer, like a notebook from GitHub, and lets you send cells to the AI-Hydro agent.",
+				"Run code from this course? It runs Python on your computer, like a notebook from GitHub, and lets you send this lesson's cells and errors to the AI-Hydro agent.",
 			])
 			expect(calls.recorded).to.deep.equal([CONTENT_V1])
 		})
@@ -340,9 +340,11 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 				info: { state: "reconsent", scope: "course", scopeId: "c1", title: "C", contentSha256: CONTENT_V2 },
 			})
 			await resolveMarketplaceConsent(ref, d)
-			expect(calls.prompts).to.deep.equal(["This course was updated. Run code from the new version?"])
+			expect(calls.prompts).to.deep.equal([
+				"This course was updated. Run code from the new version? It runs Python on your computer and lets you send this lesson's cells and errors to the AI-Hydro agent.",
+			])
 			expect(marketplaceConsentPrompt({ state: "reconsent", scope: "module" })).to.equal(
-				"This module was updated. Run code from the new version?",
+				"This module was updated. Run code from the new version? It runs Python on your computer and lets you send this lesson's cells and errors to the AI-Hydro agent.",
 			)
 		})
 
