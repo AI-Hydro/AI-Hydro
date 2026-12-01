@@ -16,7 +16,8 @@
  */
 
 import React, { useEffect, useRef, useState } from "react"
-import type { CourseManifest } from "./useCourse"
+import type { LearningPackScope } from "./installedPackCsp"
+import type { CourseManifest, CourseModuleStatus } from "./useCourse"
 import { type CourseProgressHook, canAccessCourseModule } from "./useCourseProgress"
 import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 
@@ -25,13 +26,62 @@ interface CourseHeaderProps {
 	currentModuleId: string | null
 	progress: CourseProgressHook
 	onNavigate: (moduleId: string) => void
+	/** Set when the active module comes from an installed Learning Pack; drives the Draft badge and its reason. */
+	packScope?: LearningPackScope | null
 }
 
 const ACCENT = chrome.accent
 const ACCENT_DIM = chrome.accentBorder
 const GREEN = chrome.ok
 
-export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModuleId, progress, onNavigate }) => {
+/**
+ * Only "Draft" is rendered as a status badge. "Reviewed" and "Canonical" in a course.json are the author's own
+ * word, and content cannot grant itself review or trust (see buildPack.ts), so they are not shown as badges.
+ */
+const DraftBadge: React.FC<{ title: string }> = ({ title }) => (
+	<span
+		style={{
+			display: "inline-flex",
+			alignItems: "center",
+			marginLeft: 8,
+			padding: "1px 7px",
+			borderRadius: 8,
+			fontSize: 9,
+			fontWeight: 700,
+			letterSpacing: 0.3,
+			textTransform: "uppercase",
+			color: chrome.draftFg,
+			border: `1px solid ${chrome.draftBorder}`,
+			background: chrome.draftBg,
+			flexShrink: 0,
+		}}
+		title={title}>
+		Draft
+	</span>
+)
+
+/** Why the header says Draft: the author's own status, a development build, or simply no recorded review. */
+function draftReason(
+	course: CourseManifest,
+	moduleStatus: CourseModuleStatus | undefined,
+	pack?: LearningPackScope | null,
+): string | null {
+	if (course.status === "draft") {
+		return "Course editorial status: Draft"
+	}
+	if (moduleStatus === "draft") {
+		return "Module editorial status: Draft"
+	}
+	if (pack?.buildKind === "development") {
+		return "Development build \u2014 treated as Draft"
+	}
+	if (pack) {
+		return "No human scientific review is recorded for this installed pack \u2014 treated as Draft"
+	}
+	return null
+}
+
+export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModuleId, progress, onNavigate, packScope }) => {
 	ensureChromeThemeStyle()
 	const total = course.modules.length
 	const idx = currentModuleId ? course.modules.findIndex((m) => m.id === currentModuleId) : -1
@@ -39,6 +89,7 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 	const prev = currentIdx > 0 ? course.modules[currentIdx - 1] : null
 	const next = currentIdx >= 0 && currentIdx < total - 1 ? course.modules[currentIdx + 1] : null
 	const currentModule = currentIdx >= 0 ? course.modules[currentIdx] : null
+	const draftTitle = draftReason(course, currentModule?.status, packScope)
 
 	// Count only IDs that exist in the current course to avoid stale entries inflating the tally.
 	const completedCount = course.modules.filter((m) => !!progress.progress.completed[m.id]).length
@@ -118,6 +169,7 @@ export const CourseHeader: React.FC<CourseHeaderProps> = ({ course, currentModul
 					📚
 				</span>
 				<strong style={{ color: ACCENT, fontWeight: 700, letterSpacing: 0.2 }}>{course.title}</strong>
+				{draftTitle && <DraftBadge title={draftTitle} />}
 				{authorsLine && <span style={{ fontSize: 11, color: chrome.textDesc }}>· {authorsLine}</span>}
 				{course.version && <span style={{ fontSize: 11, color: chrome.textDesc }}>· v{course.version}</span>}
 				{course.estimatedHours !== undefined && (

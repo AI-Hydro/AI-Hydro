@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import { CourseHeader } from "../CourseHeader"
 import { CourseNavigator } from "../CourseNavigator"
 import { KernelStatusChip } from "../KernelStatusChip"
+import CourseCard from "../marketplace/CourseCard"
 import type { CourseManifest } from "../useCourse"
 import type { CourseProgressHook } from "../useCourseProgress"
 import { buildChromeCss, CHROME_TOKENS, type ChromeTokenName, chrome, KERNEL_STATES } from "../chromeTheme"
@@ -153,6 +154,14 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 			["warnBg"],
 		],
 	],
+	// "Draft" / "Draft - AI-assisted review only" chips (course header, catalogue card) and the trust badges that share their tints.
+	// The header chip sits on the course header background (a tint over the editor).
+	["draftFg", [["draftBg"], ["headerBg", "draftBg"], ["cardBg"]]],
+	// Research Gallery source labels are plain coloured text on the panel and card backgrounds.
+	// cardBg stands in for the gallery drawer's editorWidget-background.
+	["capPackFg", [["cardBg"]]],
+	["ok", [["okTint"]]],
+	["capPackFg", [["capPackBg"]]],
 	["errFg", [["errBg"]]],
 	["textMuted", [["cardBg"], ["modalBg"]]],
 	["textStrong", [["cardBg"], ["modalBg"]]],
@@ -164,6 +173,8 @@ const TEXT_PAIRS: Array<[fg: ChromeTokenName, chains: ChromeTokenName[][]]> = [
 
 /** Non-text indicators (dots, progress fills, current-row accents). */
 const UI_PAIRS: Array<[ChromeTokenName, ChromeTokenName[][]]> = [
+	// Draft chip outline against the surface it is drawn on (the chip tint, the header, the plain editor).
+	["draftBorder", [["draftBg"], ["headerBg", "draftBg"]]],
 	["accent", [["track"]]],
 	["accent2", [["track"]]],
 	["ok", [["track"]]],
@@ -194,6 +205,16 @@ describe("chrome theme tokens", () => {
 		for (const kind of THEME_KINDS) {
 			expect(Object.keys(CHROME_TOKENS[kind]).sort()).toEqual(names)
 		}
+	})
+
+	it("draft chip text and border use dedicated tokens in every kind", () => {
+		for (const kind of THEME_KINDS) {
+			for (const t of ["draftFg", "draftBg", "draftBorder"] as const) {
+				expect(CHROME_TOKENS[kind][t], `${kind}.${t}`).toBeTruthy()
+			}
+		}
+		expect(CHROME_TOKENS.light.draftFg).toBe("#6f5100")
+		expect(chrome.draftFg).toBe("var(--aihydro-chrome-draft-fg, #facc15)")
 	})
 
 	it("keeps the dark look: the previous dark values are unchanged except the failing kernel ones", () => {
@@ -297,6 +318,11 @@ describe("chrome theme tokens", () => {
 
 // ---- wiring: no component may paint a dark-only literal ------------------------------------------
 
+vi.mock("@/services/grpc-client", () => ({
+	HtmlPreviewServiceClient: { installCourse: vi.fn(), starCourse: vi.fn() },
+	MarketplaceServiceClient: {},
+}))
+
 const BANNED = [/#00DDFF/i, /#4ade80/i, /rgba\(255,\s*255,\s*255,/]
 
 const course: CourseManifest = {
@@ -344,6 +370,25 @@ describe("chrome wiring", () => {
 				render(<CourseNavigator course={course} currentModuleId="m1" onNavigate={() => {}} progress={progress} />)
 					.container,
 		],
+		[
+			"CourseHeader (draft, installed student pack)",
+			() =>
+				render(
+					<CourseHeader
+						course={{ ...course, status: "draft" }}
+						currentModuleId="m2"
+						onNavigate={() => {}}
+						packScope={{
+							packId: "p",
+							courseId: "c",
+							edition: "student",
+							moduleId: "m2",
+							buildKind: "development",
+						}}
+						progress={progress}
+					/>,
+				).container,
+		],
 		["KernelStatusChip", () => render(<KernelStatusChip kernelInfo={null} />).container],
 	]
 	for (const [name, mount] of cases) {
@@ -356,6 +401,51 @@ describe("chrome wiring", () => {
 			}
 		})
 	}
+
+	// The whole catalogue card still carries brand gradients; its review and trust chips are the themed part.
+	it("CourseCard review and trust chips paint only chrome tokens", () => {
+		const base = {
+			courseId: "c",
+			title: "Course",
+			modules: [],
+			contributors: [],
+			tags: [],
+		}
+		const draft = render(
+			<CourseCard
+				course={
+					{ ...base, trustLevel: "community", scientificReview: "" } as unknown as Parameters<
+						typeof CourseCard
+					>[0]["course"]
+				}
+				setError={() => {}}
+			/>,
+		)
+		const chip = draft.getByTestId("course-draft-chip")
+		expect(chip.getAttribute("style")).toContain("--aihydro-chrome-draft-fg")
+		expect(chip.getAttribute("style")).toContain("--aihydro-chrome-draft-bg")
+		expect(chip.getAttribute("style")).toContain("--aihydro-chrome-draft-border")
+		const trust = draft.getByText("Community").closest("span") as HTMLElement
+		for (const el of [chip, trust]) {
+			const css = (el.getAttribute("style") ?? "").replace(/var\(--aihydro-chrome-[\w-]+,[^)]*\)/g, "")
+			for (const re of BANNED) {
+				expect(css).not.toMatch(re)
+			}
+		}
+		draft.unmount()
+		const official = render(
+			<CourseCard
+				course={
+					{ ...base, trustLevel: "official", scientificReview: "reviewed" } as unknown as Parameters<
+						typeof CourseCard
+					>[0]["course"]
+				}
+				setError={() => {}}
+			/>,
+		)
+		const badge = official.getByText("Official").closest("span") as HTMLElement
+		expect(badge.getAttribute("style")).toContain("--aihydro-chrome-accent")
+	})
 
 	// Components that need a full host to render (toolbar, panel, ribbon, comments, view modal) are checked at source level.
 	const sources = [

@@ -18,9 +18,15 @@ export interface InstalledLearningPackScope {
 	readonly moduleId: string
 }
 
+export interface InstalledLearningPackProvenance {
+	readonly buildKind: string
+}
+
 export interface InstalledLearningPackArtifact {
 	readonly scope: InstalledLearningPackScope
 	readonly installationRoot: string
+	/** null when provenance/provenance.json is missing or malformed: a Draft-reason omission, not a load failure. */
+	readonly provenance: InstalledLearningPackProvenance | null
 }
 
 export function parseInstalledLearningPackScope(value: unknown): InstalledLearningPackScope | null {
@@ -125,6 +131,26 @@ function activeRoot(root: string, active: InstalledLearningPackVersion): string 
 	return path.resolve(learningPackStoragePaths(root).root, ...active.relativePath.split("/"))
 }
 
+/**
+ * Best-effort read of the pack's own provenance/provenance.json for chrome
+ * display (the Draft badge's development-build reason). Deliberately tolerant: a
+ * missing or malformed file just omits the detail and never blocks the module.
+ * Signature and integrity were already verified before this runs; this is
+ * redisplay, not re-verification.
+ */
+async function readProvenance(installationRoot: string): Promise<InstalledLearningPackProvenance | null> {
+	try {
+		const raw = JSON.parse(await fs.readFile(path.join(installationRoot, "provenance", "provenance.json"), "utf8")) as Record<
+			string,
+			unknown
+		>
+		const { buildKind } = raw
+		return typeof buildKind === "string" && buildKind ? { buildKind } : null
+	} catch {
+		return null
+	}
+}
+
 async function realpathOr(candidate: string): Promise<string> {
 	try {
 		return await fs.realpath(candidate)
@@ -169,6 +195,7 @@ export async function resolveInstalledLearningPackStatus(
 				kind: "verified",
 				artifact: Object.freeze({
 					installationRoot: installation,
+					provenance: await readProvenance(installation),
 					scope: Object.freeze({
 						packId,
 						courseId: record.active.courseId,
@@ -264,13 +291,17 @@ export async function resolveInstalledLearningPackScope(
 	return (await resolveInstalledLearningPackArtifact(filePath, root, options))?.scope ?? null
 }
 
-export function learningPackArtifactMetadata(scope: InstalledLearningPackScope): Readonly<Record<string, string>> {
+export function learningPackArtifactMetadata(
+	scope: InstalledLearningPackScope,
+	provenance?: InstalledLearningPackProvenance | null,
+): Readonly<Record<string, string>> {
 	return Object.freeze({
 		artifactKind: LEARNING_PACK_ARTIFACT_KIND,
 		learningPackId: scope.packId,
 		learningPackCourseId: scope.courseId,
 		learningPackEdition: scope.edition,
 		learningPackModuleId: scope.moduleId,
+		...(provenance ? { learningPackBuildKind: provenance.buildKind } : {}),
 	})
 }
 

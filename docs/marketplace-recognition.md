@@ -8,7 +8,7 @@ Each marketplace catalog can publish contributor and reputation files from
 manifest metadata plus public GitHub signals:
 
 - contributor names, GitHub handles, ORCID, affiliation, and roles;
-- trust badges such as `Official`, `Reviewed`, and `Citation-ready`;
+- trust badges such as `Official`, `Reviewed`, and `Citation-ready` (Studio shows Official or Reviewed only when a human review is recorded);
 - GitHub repository stars and forks;
 - GitHub release asset downloads when a `releaseAssetUrl` is provided;
 - GitHub issue or pull-request reactions when a `discussionUrl` is provided.

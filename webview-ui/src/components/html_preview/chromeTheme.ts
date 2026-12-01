@@ -101,6 +101,10 @@ const BASE_NAMES = [
 	"capStaticFg",
 	"capStaticBg",
 	"capStaticBorder",
+	// "Draft" and "Draft - AI-assisted review only" chips (course header, catalogue card).
+	"draftFg",
+	"draftBg",
+	"draftBorder",
 ] as const
 export type BaseTokenName = (typeof BASE_NAMES)[number]
 
@@ -190,6 +194,9 @@ const DARK_BASE: Record<BaseTokenName, string> = {
 	capStaticFg: "rgb(190,190,190)",
 	capStaticBg: "rgba(170,170,170,0.15)",
 	capStaticBorder: "rgba(170,170,170,0.35)",
+	draftFg: "#facc15",
+	draftBg: "rgba(250,204,21,0.14)",
+	draftBorder: "rgba(250,204,21,0.60)",
 }
 
 const LIGHT_BASE: Record<BaseTokenName, string> = {
@@ -268,6 +275,9 @@ const LIGHT_BASE: Record<BaseTokenName, string> = {
 	capStaticFg: "#595959",
 	capStaticBg: "rgba(89,89,89,0.10)",
 	capStaticBorder: "rgba(89,89,89,0.45)",
+	draftFg: "#6f5100",
+	draftBg: "rgba(191,136,3,0.12)",
+	draftBorder: "rgba(111,81,0,0.75)",
 }
 
 const HC_DARK_BASE: Record<BaseTokenName, string> = {
@@ -303,6 +313,9 @@ const HC_DARK_BASE: Record<BaseTokenName, string> = {
 	errFg: "#ff8a80",
 	dangerFg: "#ff8a80",
 	dangerBorder: "#ff8a80",
+	draftFg: "#ffd54f",
+	draftBg: "transparent",
+	draftBorder: "#ffd54f",
 }
 
 const HC_LIGHT_BASE: Record<BaseTokenName, string> = {
@@ -347,6 +360,9 @@ const HC_LIGHT_BASE: Record<BaseTokenName, string> = {
 	capPackBorder: "#4b2a7a",
 	capStaticFg: "#3d3d3d",
 	capStaticBorder: "#3d3d3d",
+	draftFg: "#5c4300",
+	draftBg: "transparent",
+	draftBorder: "#5c4300",
 }
 
 export const CHROME_TOKENS: Record<ThemeKind, ChromeTokens> = {

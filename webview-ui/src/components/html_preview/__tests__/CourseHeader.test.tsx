@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CourseHeader } from "../CourseHeader"
+import type { LearningPackScope } from "../installedPackCsp"
 import type { CourseManifest } from "../useCourse"
 import type { CourseProgress, CourseProgressHook } from "../useCourseProgress"
 
@@ -124,5 +125,165 @@ describe("CourseHeader completion navigation", () => {
 		await markCompleteAndFlush()
 		act(() => vi.advanceTimersByTime(350))
 		expect(onNavigate).not.toHaveBeenCalled()
+	})
+})
+describe("CourseHeader module metadata", () => {
+	const courseWithStatus: CourseManifest = {
+		...course,
+		modules: [{ ...course.modules[0], status: "draft" }, course.modules[1]],
+	}
+
+	it("renders the module status badge when the current module has one", () => {
+		render(
+			<CourseHeader
+				course={courseWithStatus}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft")).toBeInTheDocument()
+	})
+
+	it("renders no status badge when the module omits status", () => {
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText("Draft")).not.toBeInTheDocument()
+		expect(screen.queryByText("Reviewed")).not.toBeInTheDocument()
+		expect(screen.queryByText("Canonical")).not.toBeInTheDocument()
+	})
+
+	it("renders no edition or version chip for an installed pack (edition-centric UI was dropped, ADR-010)", () => {
+		const packScope: LearningPackScope = {
+			packId: "hmfp",
+			courseId: course.courseId,
+			edition: "student",
+			moduleId: "module-1",
+			buildKind: "release",
+		}
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={packScope}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText(/edition/i)).not.toBeInTheDocument()
+		expect(screen.queryByText(/\bv\d/)).not.toBeInTheDocument()
+		expect(screen.getByText("Draft")).toBeInTheDocument()
+	})
+
+	it("renders no installed-edition chip for a generic (non-pack) course", () => {
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText(/edition/i)).not.toBeInTheDocument()
+	})
+
+	it("shows Draft when the course itself is draft, once, even if the module is also draft", () => {
+		render(
+			<CourseHeader
+				course={{ ...courseWithStatus, status: "draft" }}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getAllByText("Draft")).toHaveLength(1)
+	})
+
+	it("shows Draft for an installed development-build pack even when course.json carries no status", () => {
+		const packScope: LearningPackScope = {
+			packId: "hmfp",
+			courseId: course.courseId,
+			edition: "student",
+			moduleId: "module-1",
+			buildKind: "development",
+		}
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={packScope}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft")).toBeInTheDocument()
+	})
+
+	it("never shows Official for a course header", () => {
+		render(
+			<CourseHeader
+				course={courseWithStatus}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText(/official/i)).not.toBeInTheDocument()
+	})
+
+	it("does not render Reviewed or Canonical as badges (content cannot grant itself review)", () => {
+		render(
+			<CourseHeader
+				course={{
+					...course,
+					modules: [
+						{ ...course.modules[0], status: "canonical" },
+						{ ...course.modules[1], status: "reviewed" },
+					],
+				}}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.queryByText("Canonical")).not.toBeInTheDocument()
+		expect(screen.queryByText("Reviewed")).not.toBeInTheDocument()
+		expect(screen.queryByText("Draft")).not.toBeInTheDocument()
+	})
+
+	it("explains why Draft shows: development build versus no recorded review on a release pack", () => {
+		const base: LearningPackScope = {
+			packId: "hmfp",
+			courseId: course.courseId,
+			edition: "student",
+			moduleId: "module-1",
+		}
+		const { unmount } = render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={{ ...base, buildKind: "development" }}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft")).toHaveAttribute("title", "Development build \u2014 treated as Draft")
+		unmount()
+		render(
+			<CourseHeader
+				course={course}
+				currentModuleId="module-1"
+				onNavigate={vi.fn()}
+				packScope={{ ...base, buildKind: "release" }}
+				progress={progressHook(vi.fn().mockResolvedValue(null))}
+			/>,
+		)
+		expect(screen.getByText("Draft").getAttribute("title")).toMatch(/No human scientific review is recorded/)
 	})
 })
