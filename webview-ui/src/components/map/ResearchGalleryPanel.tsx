@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { PLATFORM_CONFIG } from "../../config/platform.config"
+import { chrome, ensureChromeThemeStyle } from "../html_preview/chromeTheme"
 import { ITEM_TYPE_ICONS, ITEM_TYPE_LABELS, type MyGalleryItem, type MyItemType, relativeTime } from "./galleryStorage"
+import {
+	type GallerySourceFilter,
+	type GalleryTrustLabel,
+	galleryTrustLabel,
+	matchesSourceFilter,
+	SOURCE_FILTER_OPTIONS,
+} from "./galleryTrust"
 
 // ── Community catalog types ──────────────────────────────────────────────────
 
@@ -16,6 +24,8 @@ export interface ResearchGalleryItem {
 	author: string
 	license: string
 	trustLevel: TrustLevel
+	/** Positive human scientific-review attestation from the host; empty or absent means none. */
+	scientificReview?: string
 	tags: string[]
 	thumbnailUrl?: string
 	githubUrl?: string
@@ -86,19 +96,26 @@ const TYPE_LABELS: Record<ResearchGalleryItemType | "all", string> = {
 	case_study: "Case studies",
 	map_plate_template: "Templates",
 }
-const TRUST_COLORS: Record<TrustLevel, string> = {
-	official: "#7dd3fc",
-	reviewed: "#86efac",
-	community: "#facc15",
-	local: "#c4b5fd",
+const TRUST_TONE_COLORS: Record<GalleryTrustLabel["tone"], string> = {
+	draft: chrome.draftFg,
+	accent: chrome.accent,
+	ok: chrome.ok,
+	muted: chrome.textMuted,
+	pack: chrome.capPackFg,
 }
 const GALLERY_CONTRIBUTION_URL = "https://github.com/AI-Hydro/Gallery/issues/new?template=new_gallery_item.md"
 
 function uiRequestId(p: string) {
 	return `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 }
-function trustText(v: TrustLevel) {
-	return { official: "Official", reviewed: "Reviewed", community: "Community", local: "Local" }[v]
+function TrustLabel({ item }: { item: ResearchGalleryItem }) {
+	ensureChromeThemeStyle()
+	const label = galleryTrustLabel(item)
+	return (
+		<span data-testid="gallery-trust" style={{ color: TRUST_TONE_COLORS[label.tone] }} title={label.title}>
+			{label.text}
+		</span>
+	)
 }
 function typeText(v: ResearchGalleryItemType) {
 	return TYPE_LABELS[v] ?? v
@@ -606,7 +623,7 @@ export const ResearchGalleryPanel: React.FC<ResearchGalleryPanelProps> = ({
 	const [query, setQuery] = useState("")
 	const [typeFilter, setTypeFilter] = useState<ResearchGalleryItemType | "all">("all")
 	const [myTypeFilter, setMyTypeFilter] = useState<MyItemType | "all">("all")
-	const [trustFilter, setTrustFilter] = useState<TrustLevel | "all">("all")
+	const [trustFilter, setTrustFilter] = useState<GallerySourceFilter>("all")
 	const [sortBy, setSortBy] = useState<"recommended" | "imports" | "stars" | "newest" | "name">("recommended")
 	const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null)
 	const [selectedMyId, setSelectedMyId] = useState<string | null>(null)
@@ -726,7 +743,7 @@ export const ResearchGalleryPanel: React.FC<ResearchGalleryPanelProps> = ({
 		return communityItems
 			.filter((item) => {
 				if (typeFilter !== "all" && item.type !== typeFilter) return false
-				if (trustFilter !== "all" && item.trustLevel !== trustFilter) return false
+				if (!matchesSourceFilter(item.trustLevel, trustFilter)) return false
 				if (!q) return true
 				return (
 					item.title.toLowerCase().includes(q) ||
@@ -745,6 +762,8 @@ export const ResearchGalleryPanel: React.FC<ResearchGalleryPanelProps> = ({
 				if (sortBy === "newest") return String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))
 				if (sortBy === "name") return a.title.localeCompare(b.title)
 				if (!!a.isFeatured !== !!b.isFeatured) return a.isFeatured ? -1 : 1
+				// Order (and the "AI-Hydro" source filter) follow the publisher's own trustLevel claim; it is
+				// neither a verified source nor a review. Review state is shown separately (galleryTrust.ts).
 				if (a.trustLevel !== b.trustLevel) {
 					const order: Record<TrustLevel, number> = { official: 0, reviewed: 1, community: 2, local: 3 }
 					return order[a.trustLevel] - order[b.trustLevel]
@@ -1148,7 +1167,7 @@ const CommunityCard: React.FC<CommunityCardProps> = ({
 			</div>
 			<div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 10, color: subtle }}>
 				<span>{typeText(item.type)}</span>
-				<span style={{ color: TRUST_COLORS[item.trustLevel] }}>{trustText(item.trustLevel)}</span>
+				<TrustLabel item={item} />
 				<span>by {contributorText(item)}</span>
 			</div>
 			<div style={{ display: "flex", gap: 8, fontSize: 10, color: subtle, marginTop: 4 }}>
@@ -1160,8 +1179,7 @@ const CommunityCard: React.FC<CommunityCardProps> = ({
 					<div style={{ fontSize: 11, color: subtle, lineHeight: 1.4 }}>{item.description}</div>
 					<div style={{ display: "grid", gap: 3, fontSize: 11 }}>
 						<div>
-							<strong>Trust:</strong>{" "}
-							<span style={{ color: TRUST_COLORS[item.trustLevel] }}>{trustText(item.trustLevel)}</span>
+							<strong>Source:</strong> <TrustLabel item={item} />
 						</div>
 						<div>
 							<strong>Author:</strong> {linkedText(item.author, item.authorUrl)}
@@ -1229,8 +1247,8 @@ interface CommunityTabProps {
 	setQuery: (v: string) => void
 	typeFilter: ResearchGalleryItemType | "all"
 	setTypeFilter: (v: ResearchGalleryItemType | "all") => void
-	trustFilter: TrustLevel | "all"
-	setTrustFilter: (v: TrustLevel | "all") => void
+	trustFilter: GallerySourceFilter
+	setTrustFilter: (v: GallerySourceFilter) => void
 	sortBy: string
 	setSortBy: (v: any) => void
 	filtered: ResearchGalleryItem[]
@@ -1337,10 +1355,11 @@ const CommunityTab: React.FC<CommunityTabProps> = ({
 					))}
 				</select>
 				<select onChange={(e) => setTrustFilter(e.target.value as any)} style={selectStyle} value={trustFilter}>
-					<option value="all">All trust</option>
-					<option value="official">Official</option>
-					<option value="reviewed">Reviewed</option>
-					<option value="community">Community</option>
+					{SOURCE_FILTER_OPTIONS.map((o) => (
+						<option key={o.value} value={o.value}>
+							{o.label}
+						</option>
+					))}
 				</select>
 				<select onChange={(e) => setSortBy(e.target.value)} style={selectStyle} value={sortBy}>
 					<option value="recommended">Recommended</option>

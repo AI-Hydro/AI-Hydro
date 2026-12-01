@@ -78,6 +78,7 @@ import { featureFlagsService } from "@/services/feature-flags"
 import { MarketplaceTrustStore, setActiveMarketplaceTrustStore } from "@/services/htmlPreview/marketplaceTrustStore"
 import { PreviewCommandWatcher } from "@/services/htmlPreview/PreviewCommandWatcher"
 import { PreviewSessionService } from "@/services/htmlPreview/PreviewSessionService"
+import { scientificReviewOf } from "@/services/htmlPreview/scientificReview"
 import { getDistinctId } from "@/services/logging/distinctId"
 import { MapSessionService } from "@/services/map/MapSessionService"
 import { MarketplaceRecognitionService } from "@/services/recognition/MarketplaceRecognitionService"
@@ -950,6 +951,7 @@ export class Controller {
 					citation: item.citation || "",
 					citationUrl: item.citationUrl || item.citation_url || "",
 					authorUrl: item.authorUrl || item.author_url || authors[0]?.profileUrl || authors[0]?.url || "",
+					scientificReview: scientificReviewOf(item),
 				})),
 			)
 			return CourseCatalog.create({ items })

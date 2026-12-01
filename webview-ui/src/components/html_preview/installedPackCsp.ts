@@ -8,6 +8,8 @@ export interface LearningPackScope {
 	courseId: string
 	edition: "student" | "instructor"
 	moduleId: string
+	/** Optional: the pack build kind ("development" or "release"); absent on packs registered before this metadata existed. */
+	buildKind?: string
 }
 
 /**
@@ -72,6 +74,7 @@ export function learningPackScopeFromItem(item?: HtmlPreviewItem): LearningPackS
 		courseId: metadata.learningPackCourseId,
 		edition,
 		moduleId: metadata.learningPackModuleId,
+		...(metadata.learningPackBuildKind ? { buildKind: metadata.learningPackBuildKind } : {}),
 	}
 }
 

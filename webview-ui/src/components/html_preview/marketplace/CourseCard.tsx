@@ -3,6 +3,8 @@ import type { CourseCatalogItem } from "@shared/proto/cline/html_preview"
 import { InstallCourseRequest } from "@shared/proto/cline/html_preview"
 import { useState } from "react"
 import { HtmlPreviewServiceClient } from "@/services/grpc-client"
+import { chrome, ensureChromeThemeStyle } from "../chromeTheme"
+import { DRAFT_AI_REVIEW_LABEL, DRAFT_AI_REVIEW_TITLE } from "../reviewLabels"
 import { licenseLabel, provenanceLine } from "./provenanceLabels"
 import { httpUrlOrEmpty } from "./safeUrl"
 
@@ -15,11 +17,12 @@ interface CourseCardProps {
 
 const cyan = "var(--vscode-textLink-foreground, #06b6d4)"
 
-const TRUST_COLORS: Record<string, string> = {
-	official: "#7dd3fc",
-	reviewed: "#86efac",
-	community: "#facc15",
-	local: "#c4b5fd",
+/** Theme-aware trust badge colours (text on tint), each pair covered by the chromeTheme contrast sweep. */
+const TRUST_STYLES: Record<string, { fg: string; bg: string }> = {
+	official: { fg: chrome.accent, bg: chrome.accentTint },
+	reviewed: { fg: chrome.ok, bg: chrome.okTint },
+	community: { fg: chrome.draftFg, bg: chrome.draftBg },
+	local: { fg: chrome.capPackFg, bg: chrome.capPackBg },
 }
 
 function trustText(v: string): string {
@@ -105,7 +108,11 @@ const CourseCard = ({ course, setError, onInstalled, onRecognitionChange }: Cour
 	const [aiHydroInstalls, setAiHydroInstalls] = useState(course.aiHydroInstalls || 0)
 	const [aiHydroStars, setAiHydroStars] = useState(course.aiHydroStars || 0)
 
+	ensureChromeThemeStyle()
 	const total = course.modules.length
+	// No recorded human scientific review: the catalogue's own "official"/"reviewed" trust level must not be shown alone.
+	const hasHumanReview = Boolean(course.scientificReview?.trim())
+	const showTrustBadge = hasHumanReview || (course.trustLevel !== "official" && course.trustLevel !== "reviewed")
 	const completed = course.modulesCompleted
 
 	const handleInstall = async (e: React.MouseEvent) => {
@@ -216,15 +223,35 @@ const CourseCard = ({ course, setError, onInstalled, onRecognitionChange }: Cour
 								}}>
 								Course · {total} modules
 							</span>
-							{course.trustLevel && (
+							{!hasHumanReview && (
+								<span
+									data-testid="course-draft-chip"
+									style={{
+										fontSize: 10,
+										fontWeight: 600,
+										padding: "2px 7px",
+										borderRadius: 10,
+										background: chrome.draftBg,
+										color: chrome.draftFg,
+										border: `1px solid ${chrome.draftBorder}`,
+										display: "inline-flex",
+										alignItems: "center",
+										gap: 3,
+									}}
+									title={DRAFT_AI_REVIEW_TITLE}>
+									<span className="codicon codicon-warning" style={{ fontSize: 10 }} />
+									{DRAFT_AI_REVIEW_LABEL}
+								</span>
+							)}
+							{showTrustBadge && course.trustLevel && (
 								<span
 									style={{
 										fontSize: 10,
 										fontWeight: 600,
 										padding: "2px 7px",
 										borderRadius: 10,
-										background: `${TRUST_COLORS[course.trustLevel] ?? "#facc15"}22`,
-										color: TRUST_COLORS[course.trustLevel] ?? "#facc15",
+										background: (TRUST_STYLES[course.trustLevel] ?? TRUST_STYLES.community).bg,
+										color: (TRUST_STYLES[course.trustLevel] ?? TRUST_STYLES.community).fg,
 										display: "inline-flex",
 										alignItems: "center",
 										gap: 3,

@@ -104,7 +104,7 @@ export async function previewHtml(controller: Controller, request: PreviewHtmlRe
 				preferredMode,
 				...(packArtifact
 					? {
-							metadata: learningPackArtifactMetadata(packArtifact.scope),
+							metadata: learningPackArtifactMetadata(packArtifact.scope, packArtifact.provenance),
 							localResourceRoot: packArtifact.installationRoot,
 							localResourceRootAlias: osAliasSpelling(packArtifact.installationRoot, fsPath),
 						}

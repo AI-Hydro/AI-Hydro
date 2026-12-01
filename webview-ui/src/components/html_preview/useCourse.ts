@@ -22,6 +22,32 @@ export interface CourseAuthor {
 	orcid?: string
 }
 
+export type CourseModuleStatus = "draft" | "reviewed" | "canonical"
+
+/**
+ * Editorial status as authored. Source `course.yml` files write it capitalised (`Draft`), so match
+ * case-insensitively; anything unrecognised is dropped rather than shown as an unverified label.
+ */
+export function parseCourseStatus(value: unknown): CourseModuleStatus | undefined {
+	if (typeof value !== "string") {
+		return undefined
+	}
+	const v = value.trim().toLowerCase()
+	return v === "draft" || v === "reviewed" || v === "canonical" ? v : undefined
+}
+
+/** Return the manifest with `status` (course and modules) normalised; other fields pass through untouched. */
+function normalizeManifest(raw: CourseManifest | null): CourseManifest | null {
+	if (!raw || !Array.isArray(raw.modules)) {
+		return raw
+	}
+	return {
+		...raw,
+		status: parseCourseStatus(raw.status),
+		modules: raw.modules.map((m) => ({ ...m, status: parseCourseStatus(m.status) })),
+	}
+}
+
 export interface CourseModuleEntry {
 	id: string
 	/** path relative to courseRoot, e.g. "01-intro/module.html" */
@@ -30,6 +56,8 @@ export interface CourseModuleEntry {
 	abstract?: string
 	estimatedMinutes?: number
 	prerequisites?: string[]
+	/** Editorial status shown in the module metadata header. Absent = no badge (older course.json files stay valid). */
+	status?: CourseModuleStatus
 }
 
 export interface CourseManifest {
@@ -42,6 +70,8 @@ export interface CourseManifest {
 	modules: CourseModuleEntry[]
 	kernel?: "isolated" | "shared"
 	estimatedHours?: number
+	/** Editorial status of the whole course. `draft` shows a Draft badge in the header. */
+	status?: CourseModuleStatus
 }
 
 export interface CourseInfo {
@@ -93,7 +123,7 @@ function fetchCourseForFile(filePath: string): Promise<CacheEntry> {
 				return
 			}
 			finish({
-				course: (d.course as CourseManifest | null) ?? null,
+				course: normalizeManifest((d.course as CourseManifest | null) ?? null),
 				courseRoot: (d.courseRoot as string | null) ?? null,
 			})
 		}

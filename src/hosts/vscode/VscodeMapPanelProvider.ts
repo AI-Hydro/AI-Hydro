@@ -23,6 +23,7 @@ import { GeeTileProxyService } from "@/services/gee/GeeTileProxyService"
 import { buildGeeMapLayer } from "@/services/gee/mapMessageHandler"
 import { geeCommandSchema, geePreviewChirpsPayloadSchema, geeStatusPayloadSchema } from "@/services/gee/schemas"
 import type { GeeProjectInfo, GeeStatusResult } from "@/services/gee/types"
+import { scientificReviewOf } from "@/services/htmlPreview/scientificReview"
 import { handleHydroMapCommand } from "@/services/hydrology/handleHydroMapCommand"
 import { MarketplaceRecognitionService } from "@/services/recognition/MarketplaceRecognitionService"
 import { MeritArchiveRegistry, meritTilesDir, nearestExistingDir } from "./meritTiles"
@@ -115,6 +116,8 @@ interface ResearchGalleryItem {
 	author: string
 	license: string
 	trustLevel: ResearchGalleryTrustLevel
+	/** Positive human-review attestation only (fail closed); empty when none is recorded. */
+	scientificReview: string
 	tags: string[]
 	thumbnailUrl?: string
 	githubUrl?: string
@@ -177,6 +180,7 @@ const builtInResearchGalleryItems: ResearchGalleryItem[] = [
 		authorUrl: "https://github.com/AI-Hydro",
 		license: "AI-Hydro example data",
 		trustLevel: "official",
+		scientificReview: "",
 		tags: ["watershed", "scene", "geojson", "example"],
 		artifactUrl: "aihydro-gallery://fallback-watershed-scene",
 		citation: "AI-Hydro Research Gallery official example.",
@@ -681,6 +685,7 @@ export class VscodeMapPanelProvider {
 			author: String(item.author || "Unknown"),
 			license: String(item.license || ""),
 			trustLevel,
+			scientificReview: scientificReviewOf(item),
 			tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
 			thumbnailUrl: item.thumbnailUrl || item.thumbnail_url || "",
 			githubUrl: item.githubUrl || item.github_url || "",
