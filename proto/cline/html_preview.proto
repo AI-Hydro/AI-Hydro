@@ -333,6 +333,9 @@ message CourseCatalogItem {
   string citation = 29;
   string citation_url = 30;
   string author_url = 31;
+  // Human scientific-review attestation from the catalogue's certification.scientific_review.
+  // Empty means no human review is recorded; clients must then not show "Official" or "Reviewed" alone.
+  string scientific_review = 32;
 }
 
 message CourseCatalog {

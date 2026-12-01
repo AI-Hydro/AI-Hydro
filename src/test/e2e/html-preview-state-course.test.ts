@@ -276,6 +276,11 @@ stateCourseE2E(
 		let shell = await waitForShell(page)
 		let artifact = await waitForCellFrame(page, "fixture-state-create")
 
+		// Module 01 is marked "status": "canonical" in the fixture's course.json. Content cannot grant itself
+		// review, so the header must not show that as a badge (only Draft is rendered).
+		await expect(shell.getByText("Canonical", { exact: true })).toHaveCount(0)
+		await expect(shell.getByText("Reviewed", { exact: true })).toHaveCount(0)
+
 		const lockedNext = shell.getByTitle(/Locked — complete prerequisite/)
 		await expect(lockedNext).toBeDisabled()
 		await setStorage(artifact, "125")

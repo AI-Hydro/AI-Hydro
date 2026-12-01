@@ -30,6 +30,13 @@ Studio can install ready-made interactive modules. Click **Open Module Marketpla
 
 One example in the catalog is *The Watershed: Where Rain Becomes Runoff*, which includes a 3-D scene of a real basin, the Fish River in Maine, built from the Copernicus GLO-30 DEM, that you can orbit and drop rain on. The catalog is a live listing and changes as modules are added, so browse it in the panel for the current set.
 
+### Review labels
+
+Catalogue cards and the course header say what has and has not been reviewed. The header does not show an edition or version chip.
+
+- **"Draft — AI-assisted review only"** appears on a course card when the catalogue records no human scientific review for it (`certification.scientific_review` is null, absent or anything other than a positive attestation: a reviewer and a date, or "reviewed", "approved" or "human-reviewed"). While that chip shows, the card never displays "Official" or "Reviewed" on its own, whatever trust level the catalogue lists. The wording follows the AGU ED003 poster: the content is Draft, it has had AI-assisted review, and independent human review is pending.
+- **"Draft"** appears in the course header when `course.json` marks the course or the current module `"status": "draft"`, and for every module opened from an installed Learning Pack, because no pack records a human scientific review yet. Hover it for the reason: the author's draft status, "Development build — treated as Draft", or no recorded review. Other `status` values such as `reviewed` or `canonical` are the author's own word, so the header does not show them as badges.
+
 ---
 
 ## Opening the Panel
@@ -220,7 +227,7 @@ Every module gets a `window.aihydro` helper API injected by the cell bridge. All
 | `aihydro.compare(selector)` | Before/after wipe between two figures or maps |
 | `aihydro.sim({ canvas, step, params })` | rAF loop over a `<canvas data-aihydro-sim>` |
 | `aihydro.plot({ mount, data, layout })` | Branded Plotly chart (lazy-loads from CDN) |
-| `aihydro.scene3d({ canvas, dem, setup, onFrame })` | 3D terrain / watershed flythrough via three.js |
+| `aihydro.scene3d({ canvas, dem, setup, onFrame, fallback })` | 3D terrain / watershed flythrough via three.js |
 | `aihydro.quiz(opts)` | Programmatic quiz (thin alias for `.aihydro-quiz` markup) |
 | `aihydro.reveal(el)` | Unhide a block (for step-gated reveals) |
 | `aihydro.scrolly(config)` | Scroll-triggered section activation |
@@ -231,6 +238,16 @@ Full markup contracts and copy-paste recipes are in [Interactive Module Cell For
 ### three.js / scene3d version note
 
 `aihydro.scene3d` pins **three.js r128** (the last UMD release with a synchronous `examples/js/` module). **Do not** add your own `<script src="…three…">` tag — the bridge handles loading. `examples/jsm/` (ESM-only, r134+) is blocked by the `AI-Hydro: Validate Module` linter.
+
+**Behaviour contract for `scene3d`:**
+
+- **Fallback.** Declare a poster in markup: an element after the canvas with `data-aihydro-scene3d-fallback` (for example an `<img alt="…">`), a `data-fallback="#id"` on the canvas, or `data-poster="url"` (the helper builds the `<img>`). It is shown if WebGL or three.js is unavailable, and in untrusted (static) documents, where `aihydro.scene3d` does not exist and an explicit "3D view unavailable" message is shown. With no declared fallback the message alone is shown. It is hidden after the first drawn frame.
+- **Render on demand.** The scene is redrawn on control changes, resize and `ctx.invalidate()`, not every frame; call `ctx.invalidate()` after changing the scene. `onFrame` or `autoRotate` give continuous animation, which stops under `prefers-reduced-motion` (dragging still redraws). The pixel ratio is capped at 2.
+- **Recovery.** After a lost WebGL context (including hidden panels that never fire "restored"), the helper builds a new renderer on a fresh canvas when the panel is visible again and runs `setup(ctx)` again, so `setup` must build the scene only from the payload.
+- **Disposal.** Renderer, controls, geometries, materials and textures are released when the canvas leaves the page, on `pagehide`, or on `ctx.dispose()`. Calling `scene3d` again on the same canvas replaces the earlier scene. A call superseded by a later call on the same canvas resolves `null`.
+- **`ctx.stop()` changed.** It now stops animation (`onFrame` / `autoRotate`) only; the scene can still be redrawn on demand and must be released with `ctx.dispose()`. It used to cancel the whole render loop.
+- **The canvas element can be replaced.** Context recovery and a repeated call swap in a clone of the canvas. Always use `ctx.canvas`, never an element reference you kept.
+- **Theme and background.** The stage colour follows the VS Code theme only while `scene.background` is still the object the bridge created; a background you assign in `setup` is left alone. `opts.keepBackground: true` opts out. `opts.onThemeChange(ctx, kind)` is called on each theme change (before the redraw, so you can recolour your own materials), and a change always triggers a redraw. `aihydro.theme.onChange(cb)` now returns an unsubscribe function. Bind canvas listeners through `ctx.canvas` inside `setup`: recovery replaces the canvas with a `cloneNode(false)` clone, and `setup` runs again on it.
 
 ---
 
