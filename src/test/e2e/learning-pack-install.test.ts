@@ -229,8 +229,9 @@ function readProgress(homeDir: string): PersistedProgress | undefined {
 
 const completedIds = (homeDir: string) => Object.keys(readProgress(homeDir)?.completed ?? {}).sort()
 
-// The second synthetic module's body is its own id (see createValidLearningPackFiles).
-const SECOND_MODULE_BODY = new RegExp(`${TEST_MODULE_IDS[1].replace(/\./g, "\\.")}</body>`)
+// The second synthetic module's body is its own id (see createValidLearningPackFiles). Anchored on the
+// opening <body> tag: the host injects its Leaflet normalizer just before </body>, so "id</body>" never matches.
+const SECOND_MODULE_BODY = new RegExp(`<body>${TEST_MODULE_IDS[1].replace(/\./g, "\\.")}`)
 
 /**
  * What this covers, exactly: the installed pack survives a real application restart (the Electron process
