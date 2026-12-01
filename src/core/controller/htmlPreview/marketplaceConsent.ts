@@ -7,6 +7,7 @@ import {
 	type MarketplaceEvaluation,
 	recordMarketplaceConsent,
 } from "@/services/htmlPreview/marketplaceTrust"
+import { getPythonExecutionMode } from "./ensurePythonExecutionAllowed"
 
 /** The one combined prompt (ADR-010 Amendment 1): it also stands in for the per-document Python permission. */
 export function marketplaceConsentPrompt(info: Pick<MarketplaceTrustInfo, "state" | "scope">): string {
@@ -22,6 +23,8 @@ export const KEEP_READ_ONLY = "Keep read-only"
 export interface MarketplaceConsentDeps {
 	evaluate(fsPath: string): Promise<MarketplaceEvaluation>
 	workspaceTrusted(): boolean
+	/** `aihydro.htmlPreview.pythonExecution` is `never`: no prompt, no consent recorded. */
+	pythonExecutionNever?(): boolean
 	/** Resolves true only for an explicit "Run code". */
 	prompt(message: string): Promise<boolean>
 	warnUntrustedWorkspace(): void
@@ -31,6 +34,7 @@ export interface MarketplaceConsentDeps {
 export const defaultMarketplaceConsentDeps: MarketplaceConsentDeps = {
 	evaluate: (fsPath) => evaluateMarketplaceFile(fsPath),
 	workspaceTrusted: () => vscode.workspace.isTrusted,
+	pythonExecutionNever: () => getPythonExecutionMode() === "never",
 	prompt: async (message) =>
 		(await vscode.window.showWarningMessage(message, { modal: true }, RUN_CODE, KEEP_READ_ONLY)) === RUN_CODE,
 	warnUntrustedWorkspace: () => {
@@ -67,6 +71,9 @@ export async function resolveMarketplaceConsent(
 	}
 	if (!deps.workspaceTrusted()) {
 		deps.warnUntrustedWorkspace()
+		return undefined
+	}
+	if (deps.pythonExecutionNever?.()) {
 		return undefined
 	}
 	if (info.state !== "consented") {

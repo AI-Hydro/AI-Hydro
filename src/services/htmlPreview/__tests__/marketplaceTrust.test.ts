@@ -376,6 +376,13 @@ describe("marketplace trust (ADR-010 Amendment 1, step 2)", () => {
 			}
 		})
 
+		it("pythonExecution=never never prompts, records nothing and refuses", async () => {
+			const { d, calls } = deps({ pythonExecutionNever: () => true })
+			expect(await resolveMarketplaceConsent(ref, d)).to.equal(undefined)
+			expect(calls.prompts).to.be.empty
+			expect(calls.recorded).to.be.empty
+		})
+
 		it("refuses, without prompting, a changed or unverifiable file or a non-marketplace document", async () => {
 			for (const state of ["tampered", "unverifiable"] as const) {
 				const { d, calls } = deps({ info: { state, scope: "course", scopeId: "c1", title: "C" } })
