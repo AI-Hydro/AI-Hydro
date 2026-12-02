@@ -11,6 +11,9 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ## [Unreleased]
 
+### Added
+
+- **Open an installed Learning Pack without reinstalling it.** After VS Code restarts, the only way back into an installed course was to run Install again and get a no-op. New command **AI-Hydro: Open Installed Course** (`aihydro.learningPacks.open`) opens the pack straight away when one is installed, shows a picker when several are, and says so and offers **Install Learning Pack** when none is. The Studio empty state has a matching **Open an installed course** button. It reuses the existing registry, the existing course-progress store and the single Studio panel, so the course reopens at the module you left off; nothing new is stored or installed. The button calls a new argument-free host action, `openInstalledLearningPack`, which takes no path or pack id.
 ### Changed
 
 - **Learn chrome states review and edition honestly: "Draft — AI-assisted review only" replaces "Official" where no human has reviewed the content.** This matches the AGU ED003 limits wording ("The content is Draft; it has had AI-assisted review, and independent human review is pending"), which the product did not yet say.
