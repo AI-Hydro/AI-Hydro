@@ -90,24 +90,21 @@ function installFakeThree(opts: { throwOnRenderer?: boolean; throwOnControls?: b
 			}
 		},
 	}
-	// Always present: without it the helper would try the CDN, which never answers in jsdom.
-	{
-		T.OrbitControls = class {
-			constructor() {
-				if (opts.throwOnControls) throw new Error("controls failed")
-			}
-			enableDamping = false
-			dampingFactor = 0
-			addEventListener(_: string, fn: () => void) {
-				log.controlChange = fn
-			}
-			removeEventListener() {}
-			update() {
-				return log.controlUpdateResult
-			}
-			dispose() {
-				log.controlsDisposed++
-			}
+	T.OrbitControls = class {
+		constructor() {
+			if (opts.throwOnControls) throw new Error("controls failed")
+		}
+		enableDamping = false
+		dampingFactor = 0
+		addEventListener(_: string, fn: () => void) {
+			log.controlChange = fn
+		}
+		removeEventListener() {}
+		update() {
+			return log.controlUpdateResult
+		}
+		dispose() {
+			log.controlsDisposed++
 		}
 	}
 	;(window as any).THREE = T

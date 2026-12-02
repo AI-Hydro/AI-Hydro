@@ -1,15 +1,15 @@
-import { render } from "@testing-library/react"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { render } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { CourseHeader } from "../CourseHeader"
 import { CourseNavigator } from "../CourseNavigator"
+import { buildChromeCss, CHROME_TOKENS, type ChromeTokenName, chrome, KERNEL_STATES } from "../chromeTheme"
 import { KernelStatusChip } from "../KernelStatusChip"
 import CourseCard from "../marketplace/CourseCard"
+import { THEME_KINDS, type ThemeKind } from "../themeSignal"
 import type { CourseManifest } from "../useCourse"
 import type { CourseProgressHook } from "../useCourseProgress"
-import { buildChromeCss, CHROME_TOKENS, type ChromeTokenName, chrome, KERNEL_STATES } from "../chromeTheme"
-import { THEME_KINDS, type ThemeKind } from "../themeSignal"
 
 // ---- colour maths (WCAG 2.x) -------------------------------------------------------------------
 

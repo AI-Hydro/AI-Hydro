@@ -26,7 +26,7 @@ When the agent creates any of these using the `interactive-module-builder` skill
 
 ## Learning Modules and the Module Marketplace
 
-Studio can install ready-made interactive modules. Click **Open Module Marketplace** in the panel to browse the community catalog (published from the [AI-Hydro Modules repository](https://github.com/AI-Hydro/Modules)), then install a module into Studio. Modules run their Python cells in the built-in kernel, and some are grouped into guided courses with prerequisites.
+Studio can install ready-made interactive modules. Click **Open Module Marketplace** in the panel to browse the community catalog (published from the [AI-Hydro Modules repository](https://github.com/AI-Hydro/Modules)), then install a module into Studio. Modules run their Python cells in the built-in kernel once they are verified against the catalogue and you have allowed their code (see "Running code from the marketplace" below); a module that is unverified or not yet allowed stays read-only. Some are grouped into guided courses with prerequisites.
 
 One example in the catalog is *The Watershed: Where Rain Becomes Runoff*, which includes a 3-D scene of a real basin, the Fish River in Maine, built from the Copernicus GLO-30 DEM, that you can orbit and drop rain on. The catalog is a live listing and changes as modules are added, so browse it in the panel for the current set.
 

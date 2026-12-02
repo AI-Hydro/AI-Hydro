@@ -7,9 +7,9 @@
  */
 
 import React, { useState } from "react"
+import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 import type { CourseManifest, CourseModuleEntry } from "./useCourse"
 import type { CourseProgressHook } from "./useCourseProgress"
-import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 
 interface CourseNavigatorProps {
 	course: CourseManifest

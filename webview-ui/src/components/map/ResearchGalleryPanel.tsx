@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { PLATFORM_CONFIG } from "../../config/platform.config"
 import { chrome, ensureChromeThemeStyle } from "../html_preview/chromeTheme"
+import { ITEM_TYPE_ICONS, ITEM_TYPE_LABELS, type MyGalleryItem, type MyItemType, relativeTime } from "./galleryStorage"
 import {
 	type GallerySourceFilter,
 	type GalleryTrustLabel,
@@ -8,7 +9,6 @@ import {
 	matchesSourceFilter,
 	SOURCE_FILTER_OPTIONS,
 } from "./galleryTrust"
-import { ITEM_TYPE_ICONS, ITEM_TYPE_LABELS, type MyGalleryItem, type MyItemType, relativeTime } from "./galleryStorage"
 
 // ── Community catalog types ──────────────────────────────────────────────────
 

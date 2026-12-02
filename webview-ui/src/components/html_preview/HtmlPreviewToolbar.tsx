@@ -2,9 +2,9 @@ import type { ArtifactKernelInfoResponse, HtmlPreviewItem, PythonEnvironment } f
 import React, { useState } from "react"
 import { KebabMenu, type KebabMenuItem } from "@/components/common/KebabMenu"
 import { CollapseToggleButton } from "./CollapseToggleButton"
+import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 import { KernelStatusChip } from "./KernelStatusChip"
 import { usePersistedExpanded } from "./usePersistedExpanded"
-import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 
 export const ARTIFACT_TOOLBAR_EXPANDED_KEY = "aihydro.htmlPreview.artifactToolbarExpanded"
 

@@ -33,6 +33,7 @@ import {
 } from "./aihydroCellBridge"
 import { applyArtifactBaseHref, FRAGMENT_NAV_GUARD_SCRIPT } from "./artifactBaseHref"
 import { CourseHeader } from "./CourseHeader"
+import { chrome } from "./chromeTheme"
 import { courseNavigationKey, persistThenLoadCourseModule, resolveAgentCourseNavigation } from "./courseAgentNavigation"
 import { EditContextRibbon } from "./EditContextRibbon"
 import { HtmlPreviewToolbar } from "./HtmlPreviewToolbar"
@@ -50,7 +51,6 @@ import { resolveModuleFilePath, useCourse } from "./useCourse"
 import { useCourseProgress } from "./useCourseProgress"
 import { useHostThemeKind } from "./useHostThemeKind"
 import { isVendorLibraryId, loadVendorLibrarySource } from "./vendorLibraries"
-import { chrome } from "./chromeTheme"
 
 /**
  * HtmlPreviewView — single-iframe renderer for one HTML artifact.

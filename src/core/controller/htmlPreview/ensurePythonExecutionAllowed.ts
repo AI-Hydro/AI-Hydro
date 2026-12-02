@@ -10,6 +10,11 @@ export interface PythonExecutionPermissionInput {
 	workspaceKey: string
 	approvedWorkspaceKeys: Set<string>
 	requestDecision: (prompt: PythonExecutionPrompt) => Promise<boolean>
+	/**
+	 * The learner's consent for this document's course/module (the one combined marketplace prompt)
+	 * already covers the per-document Python prompt. It never overrides workspace trust or `never`.
+	 */
+	coveredByConsent?: boolean
 }
 
 /** In-memory approval per workspace folder (resets when VS Code restarts). */
@@ -36,7 +41,7 @@ export async function resolvePythonExecutionPermission(input: PythonExecutionPer
 	if (input.mode === "always") {
 		return true
 	}
-	if (input.approvedWorkspaceKeys.has(input.workspaceKey)) {
+	if (input.coveredByConsent || input.approvedWorkspaceKeys.has(input.workspaceKey)) {
 		return true
 	}
 
@@ -59,8 +64,9 @@ export function isWorkspaceTrustedForPython(): boolean {
 	return vscode.workspace.isTrusted
 }
 
-export async function ensurePythonExecutionAllowed(): Promise<boolean> {
+export async function ensurePythonExecutionAllowed(opts: { coveredByConsent?: boolean } = {}): Promise<boolean> {
 	return resolvePythonExecutionPermission({
+		coveredByConsent: opts.coveredByConsent,
 		workspaceTrusted: vscode.workspace.isTrusted,
 		mode: getPythonExecutionMode(),
 		workspaceKey: workspaceApprovalKey(),

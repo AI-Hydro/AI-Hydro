@@ -8,6 +8,7 @@ import { useHtmlPreviewContext } from "../../context/HtmlPreviewContext"
 import { type ArtifactIdentity, deriveArtifactIdentity } from "./artifactIdentity"
 import { CommentSidebar } from "./CommentSidebar"
 import { CourseNavigator } from "./CourseNavigator"
+import { chrome } from "./chromeTheme"
 import { courseNavigationKey, persistThenLoadCourseModule } from "./courseAgentNavigation"
 import HtmlPreviewView from "./HtmlPreviewView"
 import { learningPackScopeFromItem } from "./installedPackCsp"
@@ -15,7 +16,6 @@ import ModulesMarketplaceView from "./marketplace/ModulesMarketplaceView"
 import { SHELL_INSTANCE_ID, SHELL_LOADED_AT, startShellReadyHandshake } from "./shellReadyHandshake"
 import { resolveModuleFilePath, useCourse } from "./useCourse"
 import { useCourseProgress } from "./useCourseProgress"
-import { chrome } from "./chromeTheme"
 
 /**
  * HtmlPreviewPanel — container for the HTML Preview tab.
@@ -975,18 +975,18 @@ const SidebarItemCard: React.FC<{
 				<span style={{ display: "flex", gap: 4, marginTop: 2, flexWrap: "wrap" }}>
 					<Badge
 						label={identity.capabilityLabel}
-						tone={CAPABILITY_BADGE_TONE[identity.capability]}
 						title={`Capability: ${identity.capabilityLabel}`}
+						tone={CAPABILITY_BADGE_TONE[identity.capability]}
 					/>
 					{identity.profile && (
 						<Badge
 							label={identity.profile}
-							tone="capModule"
 							title={
 								identity.profileSource === "pack-edition"
 									? `Learning Pack edition: ${identity.profile}`
 									: `Build profile: ${identity.profile}`
 							}
+							tone="capModule"
 						/>
 					)}
 				</span>

@@ -16,8 +16,8 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react"
-import { isFromChildFrame } from "./hostMessage"
 import { chrome } from "./chromeTheme"
+import { isFromChildFrame } from "./hostMessage"
 
 interface PendingComment {
 	id: string

@@ -28,6 +28,12 @@ export interface ModuleRegistryEntry {
 	version?: string
 	/** SHA-256 of the downloaded module.html at install time. */
 	sha256?: string
+	/**
+	 * Index sha256 of this file, for display only. It is NOT a trust input: this file is writable by
+	 * the agent's file tools. The hash the host trusts, and the learner's consent, are in host storage
+	 * (marketplaceTrustStore.ts).
+	 */
+	indexSha256?: string
 }
 
 export interface CourseRegistryEntry {
@@ -36,6 +42,8 @@ export interface CourseRegistryEntry {
 	installedAt: string
 	/** moduleId → version recorded at install time. */
 	moduleVersions: Record<string, string>
+	/** Index `content_sha256` of the installed course, for display only (not a trust input). */
+	contentSha256?: string
 }
 
 export const moduleRegistryPath = (): string => aihydroPath("modules", "installed.json")

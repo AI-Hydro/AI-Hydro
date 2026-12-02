@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
-import { type ArtifactTrustSource, isTrustedArtifactSource } from "@shared/artifactTrust"
 import { aihydroHome } from "@shared/aihydro/aihydroHome"
+import { type ArtifactTrustSource, isTrustedArtifactSource, type MarketplaceTrustInfo } from "@shared/artifactTrust"
 import { isIsolatedLocalE2E } from "@/services/test/isIsolatedLocalE2E"
 
 declare const __AIHYDRO_E2E__: boolean | undefined
@@ -63,11 +63,14 @@ export class ArtifactTrustStore {
 	}
 }
 
-export type ExecutionDenial = "untrusted" | "not-allowed"
+export type ExecutionDenial = "untrusted" | "not-allowed" | "changed-on-disk"
 
 export function executionDenialMessage(source: ArtifactTrustSource, reason: ExecutionDenial): string {
 	if (reason === "not-allowed") {
 		return 'denied: execution has not been allowed for this document. Use "Allow execution" in the Studio trust bar.'
+	}
+	if (reason === "changed-on-disk") {
+		return "denied: this lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace."
 	}
 	return source === "unsigned-module"
 		? "denied: document is an unsigned marketplace module, not a trusted executable module"
@@ -89,7 +92,7 @@ export function containedBy(candidate: string, parent: string): boolean {
 	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
 }
 
-/** Marketplace install roots (modules and courses). Their content is unsigned. */
+/** Marketplace install roots (modules and courses). Their content is unsigned; see classifyArtifactFile. */
 export function marketplaceInstallRoots(aihydroDir = aihydroHome()): string[] {
 	return [path.join(aihydroDir, "modules"), path.join(aihydroDir, "courses")]
 }
@@ -134,16 +137,22 @@ async function isE2ETrustedFixture(fsPath: string, env: NodeJS.ProcessEnv): Prom
  * Classify a file about to be registered. `installedPack` is the result of the
  * Learning Pack registry lookup, which also re-verifies the installed bytes
  * against the pack's signed checksums (see resolveInstalledLearningPackArtifact).
+ *
+ * `marketplace` is the host's verification of an installed marketplace file
+ * (evaluateMarketplaceFile): a file under the install roots becomes "marketplace" only when its bytes
+ * still equal the index sha256 recorded at install. Without that verdict (no hash, changed on disk,
+ * or a hand-placed file) it stays "unsigned-module" and read-only.
  */
 export async function classifyArtifactFile(
 	fsPath: string,
-	opts: { installedPack: boolean; aihydroDir?: string; env?: NodeJS.ProcessEnv },
+	opts: { installedPack: boolean; aihydroDir?: string; env?: NodeJS.ProcessEnv; marketplace?: MarketplaceTrustInfo },
 ): Promise<ArtifactTrustSource> {
 	if (opts.installedPack) {
 		return "learning-pack"
 	}
 	if (await isUnsignedMarketplacePath(fsPath, opts.aihydroDir)) {
-		return "unsigned-module"
+		const state = opts.marketplace?.state
+		return state === "needs-consent" || state === "reconsent" || state === "consented" ? "marketplace" : "unsigned-module"
 	}
 	if (typeof __AIHYDRO_E2E__ === "undefined" || __AIHYDRO_E2E__) {
 		if (await isE2ETrustedFixture(fsPath, opts.env ?? process.env)) {

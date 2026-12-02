@@ -16,10 +16,10 @@
  */
 
 import React, { useEffect, useRef, useState } from "react"
+import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 import type { LearningPackScope } from "./installedPackCsp"
 import type { CourseManifest, CourseModuleStatus } from "./useCourse"
 import { type CourseProgressHook, canAccessCourseModule } from "./useCourseProgress"
-import { chrome, ensureChromeThemeStyle } from "./chromeTheme"
 
 interface CourseHeaderProps {
 	course: CourseManifest

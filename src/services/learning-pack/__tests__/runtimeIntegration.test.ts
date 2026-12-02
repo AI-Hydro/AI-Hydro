@@ -6,18 +6,18 @@ import { afterEach, describe, it } from "mocha"
 import type { LearningPackRegistry } from "../learningPackLifecycle"
 import { atomicWriteJson, learningPackStoragePaths } from "../lifecycleStorage"
 import {
-	osAliasSpelling,
-	spelledRootStillResolves,
+	checkInstalledLearningPack,
+	isIgnoredOsJunk,
 	learningPackArtifactMetadata,
 	learningPackControlsKey,
 	learningPackProgressKey,
+	osAliasSpelling,
 	resolveActiveLearningPackEntry,
 	resolveActiveLearningPackLaunch,
-	checkInstalledLearningPack,
-	isIgnoredOsJunk,
 	resolveInstalledLearningPackArtifact,
 	resolveInstalledLearningPackScope,
 	resolveInstalledLearningPackStatus,
+	spelledRootStillResolves,
 	verifyInstalledLearningPack,
 } from "../runtimeIntegration"
 import { createValidLearningPackFiles } from "./learningPackTestFixture"
