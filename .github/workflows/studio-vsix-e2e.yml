@@ -16,11 +16,14 @@ on:
       - "src/test/e2e/learning-pack-*.test.ts"
       - "src/test/e2e/studio-large-course.test.ts"
       - "src/test/e2e/studio-course-contract.test.ts"
+      - "src/test/e2e/studio-modules-course.test.ts"
+      - "src/test/e2e/fixtures/net-redirect-extension/**"
       - "src/test/fixtures/**"
       - "src/hosts/vscode/**"
       - "src/core/controller/htmlPreview/**"
       - "src/test/e2e/utils/**"
       - "src/services/learning-pack/**"
+      - "src/services/htmlPreview/**"
       - "src/services/test/**"
       - "webview-ui/src/components/html_preview/**"
       - "webview-ui/package.json"
@@ -199,6 +202,37 @@ jobs:
           --runs "$REPEAT" --label "$RUNNER_LABEL-contract" --
           src/test/e2e/studio-course-contract.test.ts
           --grep '@phase1-contract'
+
+      # The public Modules course through the Module Marketplace: install with the SHA-256 check, read-only
+      # until one consent, prerequisites, a changed lesson refused, slider, Python on CAMELS flow, and a
+      # checkpoint that reaches course progress. Real lesson bytes from a local fixture; no network.
+      - name: Run installed-VSIX Modules-course specs (Ubuntu)
+        if: matrix.runner == 'ubuntu'
+        shell: bash
+        env:
+          REPEAT: ${{ inputs.repeat || '1' }}
+          RUNNER_LABEL: ${{ matrix.runner }}
+          AIHYDRO_E2E_PYTHON: ${{ steps.python.outputs.path }}
+          AIHYDRO_CONTRACT_REQUIRED: "1"
+        run: >-
+          xvfb-run -a node scripts/e2e-repeat.mjs
+          --runs "$REPEAT" --label "$RUNNER_LABEL-modules" --
+          src/test/e2e/studio-modules-course.test.ts
+          --grep '@phase1-modules'
+
+      - name: Run installed-VSIX Modules-course specs
+        if: matrix.runner != 'ubuntu'
+        shell: bash
+        env:
+          REPEAT: ${{ inputs.repeat || '1' }}
+          RUNNER_LABEL: ${{ matrix.runner }}
+          AIHYDRO_E2E_PYTHON: ${{ steps.python.outputs.path }}
+          AIHYDRO_CONTRACT_REQUIRED: "1"
+        run: >-
+          node scripts/e2e-repeat.mjs
+          --runs "$REPEAT" --label "$RUNNER_LABEL-modules" --
+          src/test/e2e/studio-modules-course.test.ts
+          --grep '@phase1-modules'
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
