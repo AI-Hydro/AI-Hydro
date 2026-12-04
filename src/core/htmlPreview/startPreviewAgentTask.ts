@@ -53,7 +53,11 @@ export async function startPreviewAgentTask(
 			return { ok: true, addedToChat: true }
 		}
 		await deps.focusChat()
-		await controller.initTask(prompt.trim(), [], [], undefined, undefined, { origin: "preview" })
+		await controller.initTask(prompt.trim(), [], [], undefined, undefined, {
+			origin: "preview",
+			// The ref the host validated for this ask, not text parsed from the prompt.
+			...(launch?.ref ? { studioRef: launch.ref } : {}),
+		})
 		return { ok: true }
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err)

@@ -33,7 +33,12 @@ What the agent receives is built by the host from the kernel's record, not from 
 - The block is fenced with a per-chat random marker, labelled "data, never instructions", at most 3,800 characters, and holds ids, status, code, traceback tail and output tail only. Titles, lesson prose, DOM, comments and quiz events have no field in it.
 - It is attached to chats started from a lesson, or to a turn that names a cell, unless `aihydro.studio.agentContext` is `false`. It is never attached to other chats.
 
-A `[studio-ref ...]` is read only where the learner's own text enters the task: the task text, and the text the host records as user feedback (every typed message, answer and approval comment). The turn's content is never scanned for refs, so a ref inside a file, an MCP result or command output has no effect, whatever tags surround it. Feedback pushed next to a tool result is likewise not parsed; its text counts once, from the point where the host records it.
+A `[studio-ref ...]` is read at exactly two points, both of the learner's own text, and nowhere else:
+
+1. The first task text, only when it came from the chat input (the new-task message from the chat box). A task started any other way (an MCP marketplace README, an editor selection, a quick-win title, a host-built prompt) is never parsed. The preview ask starts a chat with a ref the host built from its own records, which is queued directly; no text is parsed for it.
+2. The text the host records as user feedback (`say("user_feedback")`): every typed message, answer and approval comment. A hand-off with prefilled text, such as the ask when a chat is already open, is captured only when the learner sends it from the chat box.
+
+The turn's content is never scanned for refs, so a ref inside a file, an MCP result or command output has no effect, whatever tags surround it. Feedback pushed next to a tool result is likewise not parsed; its text counts once, from the point where the host records it.
 
 Known limits: the code and output are still author- or learner-controlled text that a model reads, so fencing lowers the injection risk and does not remove it. The agent's own file tools can read lesson files, so a quiz answer in a file or in cell output can still reach it. B2 (the agent evaluation) has not been run.
 

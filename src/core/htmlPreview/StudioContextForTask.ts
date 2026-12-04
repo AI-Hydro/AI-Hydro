@@ -190,6 +190,31 @@ export function isStudioLaunched(launch?: { origin?: string }, historyItem?: { o
  */
 const MAX_PENDING_REFS = 8
 
+export interface StudioCapture {
+	userTyped: boolean
+	studioRef?: StudioRef
+}
+
+/** What a launch allows its first task text to yield. Anything that did not set `userTyped` yields nothing. */
+export function studioCaptureFor(launch?: { userTyped?: boolean; studioRef?: StudioRef }): StudioCapture {
+	return { userTyped: launch?.userTyped === true, studioRef: launch?.studioRef }
+}
+
+/** Seed the pending refs from a new task: parse only the learner's typed text, and add only a host-validated ref. */
+export function seedStudioRefs(
+	state: Pick<StudioContextState, "pendingStudioRefs">,
+	task: string | undefined,
+	capture: StudioCapture,
+): void {
+	if (capture.userTyped) captureStudioRefs(state, task)
+	if (capture.studioRef) addStudioRef(state, capture.studioRef)
+}
+
+/** Queue one ref the host built from its own records (not parsed from any text). */
+export function addStudioRef(state: Pick<StudioContextState, "pendingStudioRefs">, ref: StudioRef): void {
+	state.pendingStudioRefs = [...(state.pendingStudioRefs ?? []), ref].slice(-MAX_PENDING_REFS)
+}
+
 export function captureStudioRefs(state: Pick<StudioContextState, "pendingStudioRefs">, userText: string | undefined): void {
 	if (!userText) return
 	const found = findStudioRefs(userText)

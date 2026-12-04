@@ -1,5 +1,9 @@
+import axios from "axios"
 import { expect } from "chai"
-import { describe, it } from "mocha"
+import { afterEach, describe, it } from "mocha"
+import * as sinon from "sinon"
+import { downloadMcp } from "@/core/controller/mcp/downloadMcp"
+import { newTask } from "@/core/controller/task/newTask"
 import { ToolResultUtils } from "@/core/task/tools/utils/ToolResultUtils"
 import {
 	buildStudioContextBlock,
@@ -8,6 +12,8 @@ import {
 	decideStudioContextInjection,
 	errorLineOf,
 	STUDIO_CONTEXT_MAX_CHARS,
+	seedStudioRefs,
+	studioCaptureFor,
 	studioContextForEnvironmentDetails,
 } from "../StudioContextForTask"
 
@@ -373,5 +379,66 @@ describe("StudioContextForTask gate (A1, A6)", () => {
 		expect(decideStudioContextInjection("b", "b", false)).to.deep.equal({ inject: false, next: "b" })
 		expect(decideStudioContextInjection("b", "b", true)).to.deep.equal({ inject: true, next: "b" })
 		expect(decideStudioContextInjection("b", undefined, false)).to.deep.equal({ inject: true, next: "b" })
+	})
+})
+
+describe("which task text may yield a ref (the first task of a chat)", () => {
+	const ref = "[studio-ref module=m1 cell=c1 mode=ask]"
+	afterEach(() => sinon.restore())
+
+	it("a task started by the MCP download, whose README holds a ref, captures nothing", async () => {
+		sinon.stub(axios, "get").resolves({
+			data: {
+				githubUrl: "https://example.com/x",
+				mcpId: "x",
+				readmeContent: `README ${ref}`,
+				llmsInstallationContent: ref,
+			},
+		})
+		const initArgs: unknown[][] = []
+		const controller: any = {
+			mcpHub: { getServers: () => [] },
+			getStateToPostToWebview: async () => ({ mode: "act" }),
+			initTask: async (...a: unknown[]) => void initArgs.push(a),
+		}
+		await downloadMcp(controller, { value: "x" } as any)
+		expect(initArgs, "initTask was called").to.have.length(1)
+		expect(String(initArgs[0][0])).to.contain(ref)
+		const state: any = {}
+		seedStudioRefs(state, initArgs[0][0] as string, studioCaptureFor(initArgs[0][5] as any))
+		expect(state.pendingStudioRefs).to.equal(undefined)
+	})
+
+	it("a task typed into the chat input (newTask) captures its ref", async () => {
+		const initArgs: unknown[][] = []
+		const controller: any = {
+			task: undefined,
+			initTask: async (...a: unknown[]) => {
+				initArgs.push(a)
+				return "t1"
+			},
+		}
+		await newTask(controller, { text: `please explain ${ref}`, images: [], files: [] } as any)
+		const state: any = {}
+		seedStudioRefs(state, initArgs[0][0] as string, studioCaptureFor(initArgs[0][5] as any))
+		expect(state.pendingStudioRefs).to.have.length(1)
+	})
+
+	it("any launch that did not mark the text as typed (selection, title, host prompt) captures nothing", () => {
+		for (const launch of [undefined, { origin: "chat" }, { origin: "preview" }, { origin: "map" }] as any[]) {
+			const state: any = {}
+			seedStudioRefs(state, `text ${ref}`, studioCaptureFor(launch))
+			expect(state.pendingStudioRefs, JSON.stringify(launch)).to.equal(undefined)
+		}
+	})
+
+	it("a host-validated ref from the preview ask is queued without parsing any text", () => {
+		const state: any = {}
+		seedStudioRefs(
+			state,
+			"host prompt without a ref line",
+			studioCaptureFor({ origin: "preview", studioRef: { module_id: "m1", cell_id: "c1", mode: "explain" } } as any),
+		)
+		expect(state.pendingStudioRefs).to.deep.equal([{ module_id: "m1", cell_id: "c1", mode: "explain" }])
 	})
 })

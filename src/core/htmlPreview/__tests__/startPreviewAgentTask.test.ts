@@ -75,7 +75,7 @@ describe("startPreviewAgentTask (Studio ask, A3)", () => {
 			expect(r).to.deep.equal({ ok: true })
 			expect(log).to.deep.equal(["initTask"])
 			expect(c.initArgs[0]).to.equal("the prompt")
-			expect(c.initArgs[5]).to.deep.equal({ origin: "preview" })
+			expect(c.initArgs[5]).to.deep.equal({ origin: "preview", studioRef: REF })
 		}
 	})
 

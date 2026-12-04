@@ -23,7 +23,12 @@ import {
 import { getInstalledSkillsInstructions } from "@core/context/instructions/user-instructions/skills"
 import { clearPending, markPending } from "@core/controller/ui/pendingAskBadge"
 import { sendPartialMessageEvent } from "@core/controller/ui/subscribeToPartialMessage"
-import { captureStudioRefs, isStudioLaunched, studioContextForEnvironmentDetails } from "@core/htmlPreview/StudioContextForTask"
+import {
+	captureStudioRefs,
+	isStudioLaunched,
+	seedStudioRefs,
+	studioContextForEnvironmentDetails,
+} from "@core/htmlPreview/StudioContextForTask"
 import { AiHydroIgnoreController } from "@core/ignore/AiHydroIgnoreController"
 import { isMapLaunched, mapContextForEnvironmentDetails } from "@core/map/MapContextForTask"
 import { parseMentions } from "@core/mentions"
@@ -75,6 +80,7 @@ import {
 import { HistoryItem, type HistoryOrigin } from "@shared/HistoryItem"
 import { DEFAULT_LANGUAGE_SETTINGS, getLanguageKey, LanguageDisplay } from "@shared/Languages"
 import { convertAiHydroMessageToProto } from "@shared/proto-conversions/aihydro-message"
+import type { StudioRef } from "@shared/studio/studioRef"
 import { AiHydroDefaultTool } from "@shared/tools"
 import { AiHydroAskResponse } from "@shared/WebviewMessage"
 import { getModelCapabilityTier, recommendedMaxMistakes, supportsAutoCondense } from "@utils/model-capabilities"
@@ -149,6 +155,8 @@ type TaskParams = {
 	taskLockAcquired: boolean
 	/** The chat id, minted by the controller so the chat can be bound to its study before the task starts. */
 	ulid?: string
+	/** Which refs the first task text may yield: only the learner's typed message, or a ref the host validated. */
+	studioCapture?: { userTyped: boolean; studioRef?: StudioRef }
 	/** Creation-time facts for a new chat (written once to its history item). */
 	launch?: { origin: HistoryOrigin; userQuestion?: string }
 }
@@ -167,6 +175,7 @@ export class Task {
 	/** The chat was started from the map (new launch or resumed history item); its map context is its own. */
 	private launchedFromMap: boolean
 	private launchedFromStudio: boolean
+	private studioCapture: { userTyped: boolean; studioRef?: StudioRef }
 	private taskInitializationStartTime: number
 
 	taskState: TaskState
@@ -307,6 +316,7 @@ export class Task {
 		this.cwd = cwd
 		this.launchedFromMap = isMapLaunched(params.launch, historyItem)
 		this.launchedFromStudio = isStudioLaunched(params.launch, historyItem)
+		this.studioCapture = params.studioCapture ?? { userTyped: false }
 		this.stateManager = stateManager
 		this.workspaceManager = workspaceManager
 
@@ -920,7 +930,8 @@ export class Task {
 		await this.postStateToWebview()
 
 		await this.say("text", task, images, files)
-		captureStudioRefs(this.taskState, task)
+		// Only the learner's typed message is parsed. A README, a selection or a host-built prompt is not.
+		seedStudioRefs(this.taskState, task, this.studioCapture)
 
 		this.taskState.isInitialized = true
 
