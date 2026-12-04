@@ -43,42 +43,46 @@ describe("cell output accessibility", () => {
 	})
 
 	const output = (id: string) => document.querySelector(`[data-aihydro-cell-id="${id}"] .aihydro-output`) as HTMLElement
+	const live = (id: string) => document.querySelector(`[data-aihydro-cell-id="${id}"] .aihydro-cell-status-live`) as HTMLElement
 
-	it("makes every cell's output container a polite live region", () => {
+	it("gives every cell a small polite live region, separate from the output", () => {
 		for (const id of ["c1", "c2", "c3"]) {
-			expect(output(id).getAttribute("role")).toBe("status")
-			expect(output(id).getAttribute("aria-live")).toBe("polite")
+			expect(live(id).getAttribute("role")).toBe("status")
+			expect(live(id).getAttribute("aria-live")).toBe("polite")
+			expect(output(id).getAttribute("aria-live")).toBeNull()
+			expect(output(id).contains(live(id))).toBe(false)
 		}
+	})
+
+	it("keeps the empty-output placeholder working", () => {
+		expect(output("c1").matches(":empty")).toBe(true)
 	})
 
 	it("announces the start of a run in plain words", () => {
 		;(document.querySelector('[data-aihydro-cell-id="c1"] .aihydro-run') as HTMLElement).click()
-		expect(output("c1").textContent).toMatch(/Warming up the Python kernel|Running Python/)
-		expect(output("c1").getAttribute("aria-live")).toBe("polite")
+		expect(live("c1").textContent).toBe("Cell c1 is running.")
 		expect(posted.some((m: any) => m.type === "artifact/runCode" && m.cellId === "c1")).toBe(true)
 	})
 
-	it("announces a finished run", () => {
-		result("c1", { status: "ok", outputs: [{ type: "stdout", text: "1" }] })
-		expect(output("c1").textContent).toContain("Cell c1 finished.")
-		expect(output("c1").querySelector(".aihydro-sr-only")).not.toBeNull()
+	it("announces a finished run without repeating the output", () => {
+		result("c1", { status: "ok", outputs: [{ type: "stdout", text: "lots of stdout" }] })
+		expect(live("c1").textContent).toBe("Cell c1 finished.")
+		expect(output("c1").textContent).toContain("lots of stdout")
 	})
 
 	it("an error result updates the live region with a failure announcement", () => {
 		result("c1", { status: "error", error: "NameError: x", outputs: [{ type: "error", text: "NameError: x" }] })
-		const live = output("c1")
-		expect(live.getAttribute("role")).toBe("status")
-		expect(live.textContent).toContain("Cell c1 failed with an error.")
-		expect(live.textContent).toContain("NameError: x")
-		expect(live.textContent).not.toContain("finished")
+		expect(live("c1").textContent).toBe("Cell c1 failed with an error.")
+		expect(output("c1").textContent).toContain("NameError: x")
 		expect(document.querySelector('[data-aihydro-cell-id="c1"]')?.getAttribute("data-aihydro-cell-status")).toBe("error")
 		// the other cells' regions are untouched
+		expect(live("c3").textContent).toBe("")
 		expect(output("c3").textContent).toBe("")
 	})
 
 	it("announces a denied run as not run", () => {
 		result("c1", { status: "denied" })
-		expect(output("c1").textContent).toContain("Cell c1 was not run")
+		expect(live("c1").textContent).toContain("Cell c1 was not run")
 	})
 
 	describe("figure alt text", () => {
@@ -102,12 +106,11 @@ describe("cell output accessibility", () => {
 		})
 	})
 
-	it("keeps the announcement out of the copied output text", () => {
+	it("copies only the output text", () => {
 		result("c1", { status: "ok", outputs: [{ type: "stdout", text: "42" }] })
 		const writeText = vi.fn().mockResolvedValue(undefined)
 		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
 		;(document.querySelector('[data-aihydro-cell-id="c1"] .aihydro-copy-output') as HTMLElement).click()
-		expect(writeText).toHaveBeenCalledOnce()
 		expect(writeText.mock.calls[0][0]).not.toContain("finished")
 		expect(writeText.mock.calls[0][0]).toContain("42")
 	})

@@ -464,10 +464,6 @@ ${buildThemeTokenCss()}
   content: "(no output yet)";
   color: var(--aihydro-text-muted); font-style: italic;
 }
-.aihydro-sr-only {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-}
 .aihydro-stderr { color: var(--hy-err); }
 .aihydro-stdout { color: var(--aihydro-text-accent); }
 .aihydro-error  { color: var(--hy-err); }
@@ -938,12 +934,27 @@ ${SCENE3D_FALLBACK_JS}
     return lines.join("\\n\\n");
   }
 
-  // The output container is a polite live region so a screen-reader user hears that a run
-  // started, finished or failed. Set it up front (wireCells) and again before each write.
-  function ensureLiveRegion(output) {
-    if (!output) return;
-    if (output.getAttribute("role") !== "status") output.setAttribute("role", "status");
-    if (output.getAttribute("aria-live") !== "polite") output.setAttribute("aria-live", "polite");
+  // A small polite live region per cell holds only the outcome ("Cell c1 finished."), so a
+  // screen-reader user hears that a run started, finished or failed without the whole
+  // output being re-read. It sits beside the output, which keeps its own empty placeholder.
+  function ensureStatusNode(cell) {
+    if (!cell) return null;
+    var node = cell.querySelector(".aihydro-cell-status-live");
+    if (node) return node;
+    var output = cell.querySelector(".aihydro-output");
+    if (!output) return null;
+    node = document.createElement("span");
+    node.className = "aihydro-sr-only aihydro-cell-status-live";
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-live", "polite");
+    var anchor = output.parentElement && output.parentElement.classList.contains("aihydro-output-wrap") ? output.parentElement : output;
+    anchor.parentNode.insertBefore(node, anchor);
+    return node;
+  }
+
+  function announceCell(cell, text) {
+    var node = ensureStatusNode(cell);
+    if (node) node.textContent = text;
   }
 
   function cellOf(el) {
@@ -967,21 +978,17 @@ ${SCENE3D_FALLBACK_JS}
 
   function renderOutputs(container, msg) {
     if (!container) return;
-    ensureLiveRegion(container);
     var wrap = container.parentElement && container.parentElement.querySelector(".aihydro-output-images");
     if (wrap) wrap.remove();
     container.innerHTML = "";
     var outputs = msg.outputs || [];
-    var outcome = document.createElement("span");
-    outcome.className = "aihydro-sr-only";
     var label = cellLabel(cellOf(container));
     var failedRun = msg.status === "error" || !!msg.error || outputs.some(function(o) { return o.type === "error"; });
-    outcome.textContent = msg.status === "denied"
-      ? label + " was not run: Python execution was denied. "
-      : failedRun ? label + " failed with an error. " : label + " finished. ";
-    container.appendChild(outcome);
+    announceCell(cellOf(container), msg.status === "denied"
+      ? label + " was not run: Python execution was denied."
+      : failedRun ? label + " failed with an error." : label + " finished.");
     if (outputs.length === 0) {
-      container.appendChild(document.createTextNode(formatLegacy(msg)));
+      container.textContent = formatLegacy(msg);
       if (msg.images && msg.images.length) renderImages(container, msg.images);
       appendPracticeLabel(container, msg);
       return;
@@ -1125,7 +1132,7 @@ ${SCENE3D_FALLBACK_JS}
     cell.setAttribute("data-aihydro-cell-status", warming ? "warming" : "running");
     setRunButtonBusy(cell, true);
     if (output) {
-      ensureLiveRegion(output);
+      announceCell(cell, cellLabel(cell) + " is running.");
       output.textContent = isVideoCell
         ? "Rendering animation… (this can take a moment)"
         : (warming ? "Warming up the Python kernel…" : "Running Python…");
@@ -1173,6 +1180,7 @@ ${SCENE3D_FALLBACK_JS}
       o.dataset.aihydroAwaiting = "";
     });
     document.querySelectorAll(".aihydro-output-images").forEach(function(w) { w.remove(); });
+    document.querySelectorAll(".aihydro-cell-status-live").forEach(function(n) { n.textContent = ""; });
     document.querySelectorAll(".aihydro-cell").forEach(function(cell) {
       cell.removeAttribute("data-aihydro-cell-status");
       setRunButtonBusy(cell, false);
@@ -1270,7 +1278,7 @@ ${SCENE3D_FALLBACK_JS}
 
       // ── Output copy button ──────────────────────────────────────────
       var outputEl = cell.querySelector(".aihydro-output");
-      ensureLiveRegion(outputEl);
+      ensureStatusNode(cell);
       if (outputEl && !outputEl.parentElement.classList.contains("aihydro-output-wrap")) {
         var wrap = document.createElement("div");
         wrap.className = "aihydro-output-wrap";
@@ -1282,9 +1290,7 @@ ${SCENE3D_FALLBACK_JS}
         copyOutBtn.textContent = "Copy output";
         copyOutBtn.addEventListener("click", function(e) {
           e.stopPropagation();
-          var visible = outputEl.cloneNode(true);
-          visible.querySelectorAll(".aihydro-sr-only").forEach(function(n) { n.remove(); });
-          var text = (visible.textContent || "").trim();
+          var text = (outputEl.textContent || "").trim();
           if (!text || text === "(no output yet)") return;
           navigator.clipboard.writeText(text).then(function() {
             copyOutBtn.textContent = "Copied!";
