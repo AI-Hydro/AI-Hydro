@@ -34,7 +34,7 @@ import {
 	type TextAnchor,
 } from "@/services/comments/commentStore"
 import { head, MAX_RECORDED_CODE_CHARS, MAX_RECORDED_TRACEBACK_CHARS, outputTail, stringField, tail } from "./cellRecord"
-import { HOST_OWNED_SOURCES, KERNEL_ERROR_SOURCES } from "./eventSources"
+import { KERNEL_SOURCES } from "./eventSources"
 
 const MAX_EVENTS = 500
 const MAX_DISK_EVENTS_PER_MODULE = 200
@@ -404,7 +404,7 @@ export class PreviewSessionService {
 			case "cell.registry": {
 				const cells = (payload as { cells?: PreviewCellRegistryEntry[] }).cells
 				if (Array.isArray(cells)) {
-					const hostOwned = HOST_OWNED_SOURCES.has(event.source)
+					const hostOwned = KERNEL_SOURCES.has(event.source)
 					for (const cell of cells) {
 						if (cell && typeof cell.cellId === "string" && cell.cellId) {
 							const existing = session.cells.get(cell.cellId)
@@ -429,12 +429,13 @@ export class PreviewSessionService {
 				break
 			}
 			case "cell.run.started": {
-				if (event.cellId) {
+				// Run status and time are kernel-owned; a relayed event is history only.
+				if (event.cellId && KERNEL_SOURCES.has(event.source)) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
 					const next: PreviewCellRegistryEntry = { ...cell, lastStatus: "running", lastRunMs: event.timestampMs }
 					// The code the kernel is about to run, and nothing else: a relayed event may carry a `code`
 					// field of its own, which is ignored. A new run clears the last run's error and output.
-					const code = KERNEL_ERROR_SOURCES.has(event.source) ? stringField(payload, "code") : undefined
+					const code = stringField(payload, "code")
 					if (code !== undefined) {
 						next.source = head(code, MAX_RECORDED_CODE_CHARS)
 						next.lastError = undefined
@@ -446,17 +447,15 @@ export class PreviewSessionService {
 				break
 			}
 			case "cell.run.completed": {
-				if (event.cellId) {
+				if (event.cellId && KERNEL_SOURCES.has(event.source)) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
-					const next: PreviewCellRegistryEntry = { ...cell, lastStatus: "ok" }
-					if (KERNEL_ERROR_SOURCES.has(event.source)) next.lastOutputTail = outputTail(payload)
-					session.cells.set(event.cellId, next)
+					session.cells.set(event.cellId, { ...cell, lastStatus: "ok", lastOutputTail: outputTail(payload) })
 				}
 				break
 			}
 			case "cell.error": {
 				// Only a real kernel/host failure marks the cell; a relayed one is just a log line.
-				if (event.cellId && KERNEL_ERROR_SOURCES.has(event.source)) {
+				if (event.cellId && KERNEL_SOURCES.has(event.source)) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
 					session.cells.set(event.cellId, {
 						...cell,
@@ -526,9 +525,7 @@ export class PreviewSessionService {
 
 	private buildSnapshot(session: ModuleSession): PreviewSessionSnapshot {
 		// Only kernel/host-sourced errors count: a document can relay a `cell.error` of its own.
-		const recentErrors = session.events
-			.filter((e) => e.kind === "cell.error" && KERNEL_ERROR_SOURCES.has(e.source))
-			.slice(-10)
+		const recentErrors = session.events.filter((e) => e.kind === "cell.error" && KERNEL_SOURCES.has(e.source)).slice(-10)
 		return {
 			moduleId: session.moduleId,
 			manifest: session.manifest,

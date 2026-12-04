@@ -1,15 +1,27 @@
 /**
  * Event sources only the extension host may stamp. A document (or the webview shell
- * relaying it) can claim any source string, so the relay path rewrites these to
- * `bridge` before an event is recorded, and the session service writes kernel-owned
- * cell fields (`lastError`, `source`, error status) only from events carrying one.
+ * relaying it) can claim any source string, so the relay path accepts only the sources
+ * the webview really sends and records everything else as `bridge`. The session service
+ * writes kernel-owned cell fields (`lastError`, error and run status, `source`) only from
+ * events carrying a host-owned source.
  */
-export const HOST_OWNED_SOURCES: ReadonlySet<string> = new Set(["kernel", "host", "agent"])
 
-/** Sources whose `cell.error` events are real execution failures. */
-export const KERNEL_ERROR_SOURCES: ReadonlySet<string> = new Set(["kernel", "host"])
+/** Sources the webview bridge sends (`previewBridge.ts`, `HtmlPreviewView.tsx`). */
+const RELAYABLE_SOURCES: ReadonlySet<string> = new Set(["user", "system", "bridge", "untrusted-document"])
 
-/** A source a document-relayed event may carry: reserved ones are recorded as `bridge`. */
+/** Sources whose events are real host-side execution results; only these may write cell status. */
+export const KERNEL_SOURCES: ReadonlySet<string> = new Set(["kernel", "host"])
+
+// Format characters (zero-width space/joiner, BOM, bidi marks, soft hyphen, ...) and whitespace.
+const INVISIBLE = /[\p{Cf}\p{Z}\s]/gu
+
+/**
+ * The source a document-relayed event is recorded under. Compared after NFKC, trimming,
+ * lowercasing and removal of invisible characters, so "Kernel", " kernel" and
+ * "ker​nel" cannot pass as kernel-attributed. Only an exact allowlisted source
+ * survives (in its canonical spelling); anything else becomes `bridge`.
+ */
 export function relayableSource(claimed: string): string {
-	return HOST_OWNED_SOURCES.has(claimed) ? "bridge" : claimed
+	const normalised = claimed.normalize("NFKC").replace(INVISIBLE, "").toLowerCase()
+	return RELAYABLE_SOURCES.has(normalised) ? normalised : "bridge"
 }
