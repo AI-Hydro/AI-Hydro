@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Splitting the Flow: Baseflow Separation — AI-Hydro Interactive Module (synthetic data)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;600;700&amp;family=Poppins:wght@400;500;600;700&amp;family=Nunito:wght@400;600;700&amp;family=Comfortaa:wght@400;600&amp;family=JetBrains+Mono&amp;display=swap" rel="stylesheet">
+
+<!--@@BEGIN manifest:module@@--><script type="application/vnd.aihydro.module+json">
+{
+  "id": "baseflow-separation",
+  "title": "Splitting the Flow: Baseflow Separation",
+  "version": "0.3.0",
+  "authors": [
+    {
+      "name": "Mohammad Galib",
+      "affiliation": "Purdue University"
+    }
+  ],
+  "license": "CC-BY-4.0",
+  "topic": "baseflow-analysis",
+  "level": "intro",
+  "estimated_minutes": 40,
+  "requires": {
+    "executable": true,
+    "python": [
+      "numpy",
+      "matplotlib"
+    ]
+  },
+  "citation": {
+    "text": "Ladson, A. R., Brown, R., Neal, B. & Nathan, R. (2013). A standard approach to baseflow separation using the Lyne and Hollick filter. Australasian Journal of Water Resources, 17(1).",
+    "doi": "10.7158/13241583.2013.11465417"
+  },
+  "ai_hydro_preview_min_version": "0.2"
+}
+</script><!--@@END manifest:module@@-->
+
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --blue:#00A3FF; --cyan:#00DDFF; --bright:#00FFFF;
+  --bg:#0a0a15;   --navy:#1a1a2e; --mid:#0f0f1e;
+  --text:#FFFFFF; --sub:#7dd3fc;  --muted:#94a3b8;
+  --border:rgba(125,211,252,0.15);
+  --shadow:0 24px 64px rgba(0,0,0,0.55);
+  --green:#34d399; --violet:#a78bfa;
+}
+body { font-family:'Nunito',system-ui,sans-serif; font-size:16px; line-height:1.65; color:var(--sub);
+  background: radial-gradient(ellipse at 15% 0%, rgba(0,163,255,0.18) 0%, transparent 45%),
+              radial-gradient(ellipse at 85% 100%, rgba(52,211,153,0.10) 0%, transparent 40%),
+              var(--bg); min-height:100vh; }
+main { max-width:1160px; margin:0 auto; padding:32px 24px 80px; }
+h1 { font-family:'Quicksand',sans-serif; font-weight:700; color:var(--text); font-size:clamp(32px,5vw,52px); line-height:1.05; letter-spacing:-0.03em; }
+h2 { font-family:'Poppins',sans-serif; font-weight:600; color:var(--text); font-size:22px; margin-bottom:10px; }
+h3 { font-family:'Poppins',sans-serif; font-weight:500; color:var(--sub); font-size:13px; text-transform:uppercase; letter-spacing:0.07em; margin-bottom:8px; }
+p  { color:var(--sub); margin-bottom:12px; }
+strong { color:var(--text); }
+code { font-family:'JetBrains Mono',monospace; font-size:0.88em; background:rgba(0,221,255,0.10); padding:2px 7px; border-radius:5px; color:var(--cyan); }
+a { color:var(--cyan); text-decoration:none; border-bottom:1px solid rgba(0,221,255,0.3); }
+
+.card { background:rgba(26,26,46,0.82); border:1px solid var(--border); border-radius:24px; padding:26px 28px; box-shadow:var(--shadow); backdrop-filter:blur(4px); }
+.card.glow { box-shadow:var(--shadow),0 0 0 1px rgba(0,221,255,0.18),inset 0 0 40px rgba(0,163,255,0.04); }
+.wide { margin:20px 0; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin:20px 0; }
+@media(max-width:860px){ .grid2{ grid-template-columns:1fr; } }
+
+/* Hero */
+.hero { border:1px solid rgba(0,221,255,0.25); border-radius:28px; padding:36px 38px; margin-bottom:22px;
+  background:linear-gradient(135deg,rgba(0,163,255,0.09) 0%,rgba(52,211,153,0.04) 100%); position:relative; overflow:hidden; }
+.hero::before { content:''; position:absolute; inset:0; background:radial-gradient(ellipse at 5% 55%,rgba(52,211,153,0.07),transparent 55%); pointer-events:none; }
+.brand-row { display:flex; align-items:center; gap:14px; margin-bottom:16px; position:relative; z-index:1; }
+.brand-logo { width:42px; height:42px; flex-shrink:0; }
+@keyframes aihydro-pulse {
+  0%, 100% { transform: scale(1);    filter: drop-shadow(0 0 8px rgba(0,163,255,0.40)); }
+  50%      { transform: scale(1.04); filter: drop-shadow(0 0 14px rgba(0,221,255,0.65)); }
+}
+.brand-logo { animation: aihydro-pulse 3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .brand-logo { animation: none; } }
+.brand-name { font-family:'Quicksand',sans-serif; font-weight:700; font-size:22px; background:linear-gradient(135deg,#00A3FF,#00FFFF); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.brand-tag { font-family:'Poppins',sans-serif; font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.1em; padding-left:14px; border-left:1px solid var(--border); }
+.gradient-text { background:linear-gradient(135deg,#34d399,#00FFFF); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.hero-sub { font-size:17px; color:var(--sub); max-width:640px; margin:12px 0 18px; position:relative; z-index:1; }
+.instruction { display:inline-flex; gap:10px; align-items:flex-start; background:rgba(0,221,255,0.07); border:1px solid rgba(0,221,255,0.20); border-radius:14px; padding:12px 16px; color:var(--muted); font-size:14px; }
+.instruction::before { content:'💡'; flex-shrink:0; }
+
+/* Workflow strip */
+.workflow-strip { display:grid; grid-template-columns:repeat(6,1fr); gap:0; margin:20px 0; position:relative; }
+.workflow-strip::before { content:''; position:absolute; top:28px; left:calc(100%/12); right:calc(100%/12); height:2px; background:linear-gradient(90deg,var(--green),var(--cyan)); z-index:0; }
+.wf-node { display:flex; flex-direction:column; align-items:center; gap:8px; position:relative; z-index:1; padding:0 4px; cursor:pointer; }
+.wf-icon { width:56px; height:56px; border-radius:50%; border:2px solid var(--border); background:var(--navy); display:flex; align-items:center; justify-content:center; font-size:22px; box-shadow:0 0 0 4px rgba(0,163,255,0.08); transition:transform 0.2s,box-shadow 0.2s; }
+.wf-node:hover .wf-icon { transform:scale(1.12); box-shadow:0 0 20px rgba(0,221,255,0.35); }
+.wf-label { font-family:'Poppins',sans-serif; font-size:11px; font-weight:600; color:var(--sub); text-align:center; }
+@media(max-width:700px){ .workflow-strip{ grid-template-columns:repeat(3,1fr); gap:16px; } .workflow-strip::before{ display:none; } }
+
+/* Callouts */
+.callout { border-left:3px solid var(--cyan); background:rgba(0,221,255,0.06); padding:13px 16px; border-radius:0 12px 12px 0; margin:14px 0; font-size:15px; }
+.callout.tip { border-color:#34d399; background:rgba(52,211,153,0.07); }
+.callout-label { font-family:'Poppins',sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; display:block; margin-bottom:5px; color:var(--cyan); }
+.callout.tip .callout-label { color:#34d399; }
+
+/* Compare wipe */
+.aihydro-compare { position:relative; overflow:hidden; border-radius:18px; border:1px solid var(--border); background:var(--mid); user-select:none; cursor:col-resize; }
+.aihydro-compare > .cmp-pane { position:absolute; top:0; left:0; width:100%; height:100%; }
+.compare-divider { position:absolute; top:0; bottom:0; width:3px; background:rgba(0,255,255,0.8); left:50%; transform:translateX(-50%); pointer-events:none; z-index:10; }
+.compare-handle { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:36px; height:36px; border-radius:50%; background:rgba(0,255,255,0.9); display:flex; align-items:center; justify-content:center; color:#0a0a15; font-size:14px; font-weight:900; pointer-events:none; z-index:11; box-shadow:0 0 16px rgba(0,255,255,0.6); }
+.compare-label { position:absolute; top:12px; padding:4px 10px; font-family:'Poppins',sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; border-radius:8px; z-index:12; pointer-events:none; }
+.compare-label.left  { left:12px;  background:rgba(0,0,0,0.65); color:var(--muted); }
+.compare-label.right { right:12px; background:rgba(0,163,255,0.25); color:var(--bright); }
+
+.compare-handle:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+.cmp-keys { font-size:13px; color:var(--muted); margin:-8px 0 10px; }
+.legend { display:flex; flex-wrap:wrap; gap:6px 18px; margin:6px 0 12px; font-size:13px; color:var(--sub); }
+.legend-item { display:inline-flex; align-items:center; gap:8px; }
+.sw { display:inline-block; width:26px; height:14px; border-radius:3px; border:1px solid var(--border); }
+.sw-base { background:rgba(52,211,153,0.6); border-color:#34d399; }
+.sw-quick { background:repeating-linear-gradient(45deg, rgba(0,163,255,0.26) 0 3px, #7dd3fc 3px 4.5px); }
+.sw-total { height:0; border:0; border-top:3px solid #00DDFF; border-radius:0; }
+.aihydro-static-note { font-family:'Poppins',sans-serif; font-size:11px; color:var(--muted); margin-bottom:8px; }
+.aihydro-static-figure img { max-width:100%; border-radius:8px; display:block; margin-top:10px; }
+/* param panel */
+.param-block { margin:14px 0; }
+.param-block label { display:flex; justify-content:space-between; align-items:baseline; font-family:'Poppins',sans-serif; font-size:12px; font-weight:600; color:var(--sub); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px; }
+.param-block label span { font-family:'JetBrains Mono',monospace; font-size:14px; color:var(--cyan); font-weight:700; text-transform:none; }
+input[type=range] { width:100%; accent-color:var(--cyan); cursor:pointer; }
+
+/* BFI bar */
+.bfi-bar-wrap { background:rgba(0,0,0,0.35); border:1px solid var(--border); border-radius:12px; padding:16px; margin-top:14px; }
+.bfi-bar-track { height:18px; background:rgba(0,163,255,0.15); border-radius:9px; position:relative; overflow:hidden; margin-top:10px; }
+.bfi-bar-fill { height:100%; border-radius:9px; background:linear-gradient(90deg,#00A3FF,#34d399); transition:width 0.35s; }
+.bfi-labels { display:flex; justify-content:space-between; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--muted); margin-top:6px; }
+
+/* Code cells */
+.aihydro-cell { border:1px solid rgba(0,221,255,0.22); border-radius:18px; background:rgba(2,6,23,0.55); padding:18px 20px; margin:16px 0; }
+.aihydro-cell-header { display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+.aihydro-cell-lang { font-family:'Poppins',sans-serif; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; background:rgba(0,221,255,0.12); color:var(--cyan); padding:3px 10px; border-radius:6px; }
+.aihydro-cell-desc { font-size:13px; color:var(--muted); flex:1; }
+.run-btn { font-family:'Poppins',sans-serif; font-weight:700; font-size:12px; background:linear-gradient(135deg,#00A3FF,#00DDFF); color:var(--bg); border:none; border-radius:999px; padding:6px 16px; cursor:pointer; transition:transform 0.1s,box-shadow 0.2s; }
+.run-btn:hover { transform:translateY(-1px); box-shadow:0 8px 20px rgba(0,221,255,0.35); }
+.aihydro-source { font-family:'JetBrains Mono',monospace; font-size:12.5px; white-space:pre; overflow-x:auto; background:rgba(0,0,0,0.45); border-radius:10px; padding:14px; margin-bottom:12px; color:var(--text); border:1px solid rgba(125,211,252,0.08); max-height:380px; }
+.aihydro-output { font-family:'JetBrains Mono',monospace; font-size:13px; white-space:pre-wrap; min-height:2em; background:rgba(0,0,0,0.30); border-radius:10px; padding:12px; color:var(--sub); overflow:auto; max-height:480px; }
+.aihydro-output:empty::before { content:'(no output yet — run the cell)'; color:var(--muted); font-style:italic; }
+.aihydro-output-images { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.aihydro-output-images img { max-width:100%; border-radius:8px; }
+
+/* rewriteCell indicator */
+.rewrite-pill { display:inline-flex; align-items:center; gap:6px; font-family:'Poppins',sans-serif; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; background:rgba(52,211,153,0.12); border:1px solid rgba(52,211,153,0.3); border-radius:8px; padding:3px 10px; color:var(--green); }
+.rewrite-pill::before { content:'⚡'; }
+
+/* References */
+.refs ol { counter-reset:r; padding:0; list-style:none; }
+.refs li { counter-increment:r; padding-left:36px; position:relative; margin-bottom:12px; font-size:14px; color:var(--sub); line-height:1.55; }
+.refs li::before { content:counter(r); position:absolute; left:0; top:0; width:26px; height:26px; border-radius:50%; background:linear-gradient(135deg,#00A3FF,#00DDFF); color:var(--bg); font-family:'Poppins',sans-serif; font-weight:700; font-size:12px; display:flex; align-items:center; justify-content:center; }
+.refs em { color:var(--text); font-style:italic; }
+.provenance { border-top:1px solid var(--border); margin-top:32px; padding:22px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:16px 32px; }
+.prov-item dt { font-family:'Poppins',sans-serif; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); margin-bottom:3px; }
+.prov-item dd { font-size:13px; color:var(--sub); }
+@media(max-width:600px){ .provenance{ grid-template-columns:1fr; } }
+/*@@BEGIN css:shared/a11y.css@@*/
+/* Shared accessibility styles (inlined by scripts/build_modules.py). */
+.hydro-sr-only { position:absolute !important; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+[tabindex]:focus-visible, [role="slider"]:focus-visible, [role="button"]:focus-visible, summary:focus-visible {
+  outline:3px solid #00FFFF; outline-offset:2px; border-radius:6px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important; scroll-behavior:auto !important; }
+}
+/*@@END css:shared/a11y.css@@*/
+/*@@BEGIN css:shared/quiz.css@@*/
+/* HydroQuiz styles (inlined by scripts/build_modules.py). Colours fall back to the AI-Hydro palette. */
+.hq { margin:0; }
+.hq-list { list-style:none; padding:0; margin:0; }
+.hq-item { margin-bottom:22px; padding-bottom:22px; border-bottom:1px dashed var(--border,rgba(125,211,252,0.15)); }
+.hq-item:last-child { border-bottom:none; }
+.hq-fieldset { border:0; min-width:0; }
+.hq-prompt { font-family:'Poppins',sans-serif; font-weight:500; color:var(--text,#fff); font-size:16px; line-height:1.5; margin-bottom:12px; padding:0; }
+.hq-options { display:flex; flex-direction:column; gap:8px; }
+.hq-opt { display:flex; align-items:flex-start; gap:10px; font-size:14px; padding:12px 16px; border-radius:12px; border:1px solid var(--border,rgba(125,211,252,0.15)); background:rgba(15,15,30,0.7); color:var(--sub,#7dd3fc); cursor:pointer; }
+.hq-opt:hover { border-color:var(--cyan,#00DDFF); color:var(--text,#fff); }
+.hq-opt input { margin-top:4px; accent-color:var(--cyan,#00DDFF); flex:0 0 auto; }
+.hq-opt:has(input:checked) { border-color:var(--cyan,#00DDFF); background:rgba(0,221,255,0.10); color:var(--text,#fff); }
+.hq-numeric { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.hq-numlabel { font-family:'Poppins',sans-serif; font-size:13px; font-weight:600; color:var(--sub,#7dd3fc); }
+.hq-input { width:10em; font-family:'JetBrains Mono',monospace; font-size:15px; padding:9px 12px; border-radius:10px; border:1px solid var(--border,rgba(125,211,252,0.35)); background:rgba(2,6,23,0.7); color:var(--text,#fff); }
+.hq-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.hq-check, .hq-reveal { font-family:'Poppins',sans-serif; font-weight:700; font-size:13px; border-radius:999px; padding:9px 22px; cursor:pointer; }
+.hq-check { background:linear-gradient(135deg,#00A3FF,#00DDFF); color:#0a0a15; border:none; }
+.hq-reveal { background:transparent; color:var(--cyan,#00DDFF); border:1px solid var(--cyan,#00DDFF); }
+.hq-feedback { margin-top:10px; font-size:14px; line-height:1.55; min-height:1.2em; color:var(--muted,#94a3b8); }
+.hq-item[data-state="correct"] .hq-feedback { color:#86efac; border-left:4px solid #34d399; padding-left:12px; }
+.hq-item[data-state="incorrect"] .hq-feedback { color:#fca5a5; border-left:4px dashed #f87171; padding-left:12px; }
+.hq-item[data-state="revealed"] .hq-feedback { color:#e2e8f0; border-left:4px double #94a3b8; padding-left:12px; }
+.hq-summary { margin-top:6px; font-family:'JetBrains Mono',monospace; font-size:14px; color:var(--muted,#94a3b8); }
+.hq-summary[data-complete="1"] { color:#86efac; }
+[hidden] { display:none !important; }
+/*@@END css:shared/quiz.css@@*/
+</style>
+
+</head>
+<body>
+<main>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="brand-row">
+        <svg class="brand-logo" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-label="AI-Hydro logo">
+      <defs>
+        <linearGradient id="aihydroG" x1="50" y1="10" x2="50" y2="90" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#00A3FF"></stop>
+          <stop offset="100%" stop-color="#00DDFF"></stop>
+        </linearGradient>
+      </defs>
+      <path d="M50 10 C50 10 25 35 25 55 C25 70 35 85 50 85 C65 85 75 70 75 55 C75 35 50 10 50 10 Z" fill="url(#aihydroG)"></path>
+      <ellipse cx="20" cy="52" rx="5" ry="7" fill="url(#aihydroG)"></ellipse>
+      <ellipse cx="80" cy="52" rx="5" ry="7" fill="url(#aihydroG)"></ellipse>
+      <ellipse cx="40" cy="48" rx="6" ry="9" fill="#1a1a2e"></ellipse>
+      <ellipse cx="60" cy="48" rx="6" ry="9" fill="#1a1a2e"></ellipse>
+      <path d="M 38 62 Q 50 68 62 62" stroke="#1a1a2e" stroke-width="3" fill="none" stroke-linecap="round"></path>
+      <circle cx="50" cy="14" r="4" fill="url(#aihydroG)"></circle>
+    </svg>
+    <span class="brand-name">AI-Hydro</span>
+    <span class="brand-tag">Interactive Module · Baseflow Analysis</span>
+  </div>
+  <h1>Splitting <span class="gradient-text">the Flow</span><br>Baseflow Separation</h1>
+  <p class="hero-sub">
+    The stream you see is two flows in disguise: quick storm runoff and slow, steady
+    groundwater seeping in. Drag a slider, watch the code rewrite itself, and
+    see the hydrograph split before your eyes.
+  </p>
+  <div class="callout" style="border-color:#f59e0b;background:rgba(245,158,11,0.08);margin:0 0 16px;">
+    <span class="callout-label" style="color:#f59e0b;">SYNTHETIC DATA</span>
+    Every hydrograph on this page is generated by a formula (seasonal baseflow plus 15 storm pulses) so that the
+    “true” baseflow is known. It is <strong>not</strong> a gauge record. Modules 8 and 10 use real CAMELS-US observations.
+  </div>
+  <div class="instruction">
+    Read the concept · Drag α to rewrite the code · Run the kernel · Wipe the compare · Pass the checkpoint
+  </div>
+</div>
+
+<!-- WORKFLOW STRIP -->
+<div class="wide card" style="padding:22px 24px;">
+  <h3 style="margin-bottom:16px;">Your path through this module</h3>
+  <div class="workflow-strip">
+    <div class="wf-node" data-scroll="sec-concept"><div class="wf-icon">💡</div><span class="wf-label">Concept</span></div>
+    <div class="wf-node" data-scroll="sec-math"><div class="wf-icon">📐</div><span class="wf-label">Filter</span></div>
+    <div class="wf-node" data-scroll="sec-cell"><div class="wf-icon">⚡</div><span class="wf-label">Live Code</span></div>
+    <div class="wf-node" data-scroll="sec-compare"><div class="wf-icon">↔️</div><span class="wf-label">Compare</span></div>
+    <div class="wf-node" data-scroll="sec-quiz"><div class="wf-icon">✓</div><span class="wf-label">Check</span></div>
+    <div class="wf-node" data-scroll="sec-prov">
+      <div class="wf-icon" style="border-color:rgba(0,221,255,0.6);box-shadow:0 0 20px rgba(0,221,255,0.25);">📜</div>
+      <span class="wf-label" style="color:var(--cyan);">Sources</span>
+    </div>
+  </div>
+</div>
+
+<!-- §1 CONCEPT -->
+<div id="sec-concept" class="wide card glow" data-aihydro-editable="prose">
+  <h2>1 · Two flows, one stream</h2>
+  <p>
+    When it rains, two very different processes contribute to the stream at the same time:
+  </p>
+  <div class="grid2" style="margin-top:14px;">
+    <div style="background:rgba(0,163,255,0.06);border:1px solid rgba(0,163,255,0.2);border-radius:16px;padding:18px;">
+      <p style="font-size:22px;margin-bottom:8px;">⚡</p>
+      <strong style="color:var(--cyan);font-size:15px;">Quickflow (stormflow)</strong>
+      <p style="font-size:14px;margin-top:8px;">Overland flow and shallow subsurface flow that responds rapidly to rain. Rises fast, peaks in hours to days, then recedes.</p>
+    </div>
+    <div style="background:rgba(52,211,153,0.06);border:1px solid rgba(52,211,153,0.2);border-radius:16px;padding:18px;">
+      <p style="font-size:22px;margin-bottom:8px;">🌱</p>
+      <strong style="color:var(--green);font-size:15px;">Baseflow</strong>
+      <p style="font-size:14px;margin-top:8px;">Groundwater seeping slowly from the saturated zone into the stream. Sustains the stream between storms. Changes on a seasonal timescale.</p>
+    </div>
+  </div>
+  <p style="margin-top:16px;">
+    The <strong>Baseflow Index (BFI)</strong> is the fraction of total streamflow that is baseflow:
+  </p>
+  <div style="text-align:center;margin:16px 0;">
+    <span style="font-family:'JetBrains Mono',monospace;font-size:20px;color:var(--bright);">BFI = Σ baseflow / Σ total Q</span>
+  </div>
+  <p>
+    A BFI near 1 means the filter assigns almost all of the flow to the slow component (for example a spring-fed
+    stream); a BFI near 0 means almost all of it is classed as quickflow. The BFI depends on the filter and its
+    parameter, so it is a <em>filter output</em>, not a measured groundwater fraction.
+  </p>
+</div>
+
+<!-- §2 LYNE-HOLLICK FILTER -->
+<div id="sec-math" class="wide card" data-aihydro-editable="prose">
+  <h2>2 · The Lyne–Hollick digital filter</h2>
+  <p>
+    The Lyne–Hollick filter is a one-parameter recursive digital filter for automated
+    baseflow separation (Nathan &amp; McMahon, 1990; Ladson et al., 2013). For each time step <em>t</em>:
+  </p>
+
+  <!-- Filter equations -->
+  <div style="background:var(--mid);border:1px solid var(--border);border-radius:14px;padding:22px;margin:16px 0;">
+    <p style="font-family:'JetBrains Mono',monospace;font-size:15px;color:var(--text);margin-bottom:10px;">
+      <span style="color:var(--cyan);">f(t)</span> = α · f(t−1) + (1+α)/2 · [Q(t) − Q(t−1)]
+    </p>
+    <p style="font-family:'JetBrains Mono',monospace;font-size:15px;color:var(--text);">
+      <span style="color:var(--green);">b(t)</span> = max(Q(t) − f(t), 0) &nbsp;with&nbsp; f(t) ≥ 0
+    </p>
+    <div style="margin-top:14px;font-size:14px;color:var(--muted);">
+      where <code>f(t)</code> = high-frequency (quickflow) component &nbsp;·&nbsp;
+      <code>b(t)</code> = baseflow &nbsp;·&nbsp;
+      <code style="color:var(--cyan);">α</code> = filter parameter (0 &lt; α &lt; 1)
+    </div>
+  </div>
+
+  <p>
+    The form used here runs <strong>3 passes</strong>: forward → backward → forward, and
+    <strong>each pass filters the baseflow left by the previous pass</strong>, not the raw series.
+    The series is also <em>reflected</em> 30 steps at both ends so the recursion has a spin-up and the
+    first and last days are not biased (after Ladson et al., 2013, who propose a standardised procedure including reflection of the series). The same implementation is used in every
+    module of this course. The parameter <strong style="color:var(--cyan);">α</strong> controls the smoothing:
+  </p>
+
+  <div style="display:flex;gap:20px;flex-wrap:wrap;margin:14px 0;">
+    <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:14px;flex:1;min-width:180px;">
+      <div style="font-family:'JetBrains Mono',monospace;font-size:18px;color:var(--cyan);font-weight:700;">α → 1</div>
+      <p style="font-size:13px;margin-top:6px;">Quickflow decays slowly → more of each storm is classed as quickflow, baseflow hugs the slow trend. BFI falls (see the slider below).</p>
+    </div>
+    <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:14px;flex:1;min-width:180px;">
+      <div style="font-family:'JetBrains Mono',monospace;font-size:18px;color:var(--amber);font-weight:700;">α → 0</div>
+      <p style="font-size:13px;margin-top:6px;">Quickflow decays quickly → baseflow follows Q more closely. BFI rises.</p>
+    </div>
+    <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:14px;flex:1;min-width:180px;">
+      <div style="font-family:'JetBrains Mono',monospace;font-size:18px;color:var(--bright);font-weight:700;">α = 0.925</div>
+      <p style="font-size:13px;margin-top:6px;">A value commonly used for daily data (e.g. Nathan &amp; McMahon, 1990).</p>
+    </div>
+  </div>
+
+  <div class="callout tip">
+    <span class="callout-label">Key insight</span>
+    α is a <em>calibration parameter</em>, not a physical constant, and it is defined <em>per time step</em>.
+    If you want the same recession memory at a finer time step you need an α <em>closer to 1</em>, not lower:
+    keeping the daily memory at hourly steps means α<sub>hourly</sub> = α<sup>1/24</sup>
+    (for the α on the slider: <strong id="hourlyAlpha">0.9968</strong>).
+  </div>
+</div>
+
+<!-- §3 LIVE CODE + rewriteCell -->
+<div id="sec-cell" class="wide card glow" data-aihydro-editable="prose">
+  <h2>3 · Drag α — watch the code rewrite itself <span style="font-size:12px;color:#f59e0b;">(SYNTHETIC series)</span></h2>
+  <p>
+    Move the slider below. As you drag, the value of <code>alpha</code> in the Python
+    cell updates in real time — this is <strong>live code editing</strong> via
+    <code>aihydro.rewriteCell</code>. Click <strong>Run</strong> to execute with the
+    current α and see the separated hydrograph.
+  </p>
+
+  <!-- α slider (bindParam) -->
+  <div style="background:rgba(0,0,0,0.35);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:16px;">
+    <div class="param-block" id="bp-alpha">
+      <label for="alphaSlider">
+        Filter parameter α
+        <span id="alphaDisplay">0.925</span>
+      </label>
+      <input type="range" min="0.800" max="0.980" step="0.005" value="0.925" id="alphaSlider">
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+      <span class="rewrite-pill">Code updates live</span>
+      <span style="font-size:13px;color:var(--muted);">The highlighted line in the cell below changes as you drag</span>
+    </div>
+    <!-- BFI live estimate bar -->
+    <div class="bfi-bar-wrap">
+      <div style="display:flex;justify-content:space-between;">
+        <span style="font-family:'Poppins',sans-serif;font-size:12px;font-weight:600;color:var(--sub);text-transform:uppercase;letter-spacing:0.05em;">BFI (computed by the filter on this page)</span>
+        <span id="bfiEstDisplay" style="font-family:'JetBrains Mono',monospace;font-size:14px;color:var(--bright);font-weight:700;">0.742</span>
+      </div>
+      <div class="bfi-bar-track" id="bfiTrack" role="meter" aria-label="Baseflow index computed by the filter" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.742"><div class="bfi-bar-fill" id="bfiBar" style="width:74.2%;"></div></div>
+      <div class="bfi-labels"><span>0 (all quickflow)</span><span>1 (all baseflow)</span></div>
+    </div>
+  </div>
+
+  <!-- Python kernel cell -->
+  <div class="aihydro-cell" data-aihydro-cell-id="lh-filter" data-language="python" data-aihydro-focused="1" data-aihydro-editable="comment-only">
+    <div class="aihydro-cell-header">
+      <span class="aihydro-cell-lang">Python</span>
+      <span class="aihydro-cell-desc">Lyne–Hollick baseflow separation — α is updated by the slider above</span>
+      <button class="run-btn aihydro-run" type="button">Run ▶</button>
+    </div>
+    <pre class="aihydro-source" id="lhSource">import numpy as np
+import matplotlib
+import matplotlib.pyplot as plt
+
+alpha = 0.925  # ← drag the slider to change this
+
+# ── SYNTHETIC 365-day hydrograph (deterministic, no random numbers) ──
+days = np.arange(365)
+storm_days = [12, 18, 34, 67, 98, 124, 155, 189, 210, 220, 251, 280, 305, 330, 352]
+storm_amp  = [18, 11, 26, 9, 30, 14, 12, 24, 10, 20, 13, 17, 8, 11, 19]
+uh = np.exp(-np.arange(20) / 4.0); uh /= uh.sum()
+qf = np.zeros(365)
+for d0, a0 in zip(storm_days, storm_amp):
+    for k in range(20):
+        if d0 + k < 365:
+            qf[d0 + k] += a0 * uh[k]
+b_true = 2.0 + 1.2 * np.sin(2 * np.pi * (days - 80) / 365)   # known baseflow
+Q = b_true + qf
+
+# ── Lyne–Hollick filter: 3 passes, each on the previous pass's baseflow ──
+<!--@@BEGIN pypre:shared/lyne_hollick.py@@--># Lyne–Hollick recursive digital filter, multi-pass with reflection; initial quickflow 0 for each pass.
+# Each pass filters the baseflow of the PREVIOUS pass (forward / backward /
+# forward; after Ladson et al., 2013), with the series reflected 30 steps at both ends.
+#   f_t = alpha*f_{t-1} + (1+alpha)/2*(Q_t - Q_{t-1});  f_t = max(f_t, 0)
+#   b_t = max(Q_t - f_t, 0)
+# Single source of truth: shared/lyne_hollick.py (twin of lyne_hollick.js).
+def lyne_hollick(Q, alpha=0.925, passes=3, reflect=30):
+    Q = [float(v) for v in Q]
+    n = len(Q)
+    r = max(0, min(reflect, n - 1))
+    cur = Q[1:r + 1][::-1] + Q + (Q[n - 1 - r:n - 1][::-1] if r else [])
+    m, k = len(cur), (1.0 + alpha) / 2.0
+    for p in range(passes):
+        b, f = [0.0] * m, 0.0
+        if p % 2 == 0:
+            b[0] = cur[0]
+            for i in range(1, m):
+                f = max(alpha * f + k * (cur[i] - cur[i - 1]), 0.0)
+                b[i] = max(cur[i] - f, 0.0)
+        else:
+            b[m - 1] = cur[m - 1]
+            for i in range(m - 2, -1, -1):
+                f = max(alpha * f + k * (cur[i] - cur[i + 1]), 0.0)
+                b[i] = max(cur[i] - f, 0.0)
+        cur = b
+    return cur[r:r + n]
+
+
+def baseflow_index(Q, base):
+    sq = float(sum(Q))
+    return float(sum(base)) / sq if sq &gt; 0 else float("nan")<!--@@END pypre:shared/lyne_hollick.py@@-->
+base = np.array(lyne_hollick(Q, alpha))
+BFI  = baseflow_index(Q, base)
+BFI_true = b_true.sum() / Q.sum()   # only knowable because the data are synthetic
+
+# ── Plot ─────────────────────────────────────────────────
+fig, ax = plt.subplots(figsize=(9, 4.2))
+ax.fill_between(days, 0, base, color='#34d399', alpha=0.55, label='Baseflow (filter)')
+ax.fill_between(days, base, Q,  color='#00A3FF', alpha=0.28, label='Quickflow')
+ax.plot(days, Q,    color='#00DDFF', lw=1.6, label='Total Q')
+ax.plot(days, base, color='#34d399', lw=1.1, ls='--')
+ax.set(xlabel='Day of year', ylabel='Q (m³/s, synthetic units)',
+       title=f'SYNTHETIC data · Lyne–Hollick  ·  α = {alpha:.3f}  ·  BFI = {BFI:.3f}')
+ax.set_facecolor('#0f0f1e'); fig.patch.set_facecolor('#0a0a15')
+ax.tick_params(colors='#7dd3fc'); ax.yaxis.label.set_color('#7dd3fc')
+ax.xaxis.label.set_color('#7dd3fc'); ax.title.set_color('white')
+for sp in ax.spines.values(): sp.set_color('#334466')
+ax.legend(framealpha=0.4, fontsize=9, labelcolor='white')
+plt.tight_layout()
+
+print(f"α = {alpha:.3f}")
+print(f"BFI (filter)   = {BFI:.4f}  ({BFI*100:.1f}% of flow classed as baseflow)")
+print(f"BFI (true)     = {BFI_true:.4f}  (known only because this series is synthetic)")
+print(f"Mean Q = {Q.mean():.2f}  |  Mean base = {base.mean():.2f}  (synthetic units)")</pre>
+    <div class="aihydro-output" aria-live="polite"><!--@@BEGIN static:lh-filter@@--><div class="aihydro-static" data-static-output="prerendered"><div class="aihydro-static-note">Pre-rendered output with the default settings. Run the cell in AI-Hydro to recompute it.</div><pre class="aihydro-stdout">α = 0.925
+BFI (filter)   = 0.7419  (74.2% of flow classed as baseflow)
+BFI (true)     = 0.7515  (known only because this series is synthetic)
+Mean Q = 2.66  |  Mean base = 1.97  (synthetic units)</pre><div class="aihydro-static-figure"><img alt="Line chart of a synthetic 365-day hydrograph. Total flow (cyan line) has 15 storm peaks between about 4 and 9 synthetic units on a slowly varying seasonal baseflow of 1 to 3.3 units; the Lyne-Hollick baseflow (green area, alpha 0.925) follows the slow trend and the quickflow (blue) fills the space between baseflow and total flow. Title: BFI 0.742." src="data:image/png;base64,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"></div></div><!--@@END static:lh-filter@@--></div>
+  </div>
+
+  <div class="callout tip" style="margin-top:14px;">
+    <span class="callout-label">What to try</span>
+    Set α = 0.800 and run → generous baseflow, BFI 0.800. Set α = 0.975 → conservative baseflow, BFI 0.607. The BFI bar above is recomputed live by the same filter as the Python cell; the Python chart updates on Run. Because the series is synthetic we also know the true baseflow share (0.752): the filter at α = 0.925 gives 0.742. On a real gauge there is no such truth to compare with.
+  </div>
+</div>
+
+<!-- §4 COMPARE WIPE -->
+<div id="sec-compare" class="wide card" data-aihydro-editable="prose">
+  <h2>4 · Before and after — drag to compare</h2>
+  <p>
+    The <strong>wipe control</strong> below shows the same SYNTHETIC hydrograph as the Python cell (same series, same filter):
+    <em>left</em> = raw total discharge only; <em>right</em> = baseflow separated
+    (green = baseflow; blue = quickflow; teal line = total Q). Drag the divider
+    left and right to compare.
+  </p>
+
+  <!-- aihydro.compare block -->
+  <div class="aihydro-compare" id="hydrographCompare" role="group" aria-label="Before and after comparison of the same synthetic hydrograph. Use the divider slider to move between total flow and the separated flow." style="height: 280px; margin: 16px 0px; position: relative;">
+    <!-- LEFT: total Q only -->
+    <div id="cmpLeft" class="cmp-pane">
+      <svg id="svgLeft" viewBox="0 0 700 280" style="width:100%;height:100%;display:block;" role="img" aria-label="Total streamflow of the synthetic year, unseparated">
+        <rect x="0" y="0" width="700" height="280" fill="#0f0f1e"></rect>
+        <path id="pathQLeft" d="" fill="rgba(0,163,255,0.22)" stroke="none"></path>
+        <path id="lineQLeft" d="" fill="none" stroke="#00DDFF" stroke-width="2.2"></path>
+        <text x="16" y="22" font-family="Poppins,sans-serif" font-size="12" fill="#94a3b8" font-weight="600">Total Q (unseparated)</text>
+        <text x="16" y="270" font-family="Poppins,sans-serif" font-size="11" fill="#94a3b8">Day of year →</text>
+      </svg>
+    </div>
+    <!-- RIGHT: baseflow + quickflow separated -->
+    <div id="cmpRight" class="cmp-pane" style="clip-path: inset(0px 0px 0px 50%); position: absolute; top: 0px; left: 0px; width: 100%; height: 100%;">
+      <svg id="svgRight" viewBox="0 0 700 280" style="width:100%;height:100%;display:block;" role="img" aria-label="Same synthetic year separated into baseflow (solid green) and quickflow (hatched blue)">
+        <rect x="0" y="0" width="700" height="280" fill="#0f0f1e"></rect>
+        <path id="pathBase" d="" fill="rgba(52,211,153,0.50)" stroke="none"></path>
+        <defs><pattern id="hatchQuick" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="rgba(0,163,255,0.26)"></rect><line x1="0" y1="0" x2="0" y2="7" stroke="#7dd3fc" stroke-width="1.6"></line></pattern></defs>
+        <path id="pathQuick" d="" fill="url(#hatchQuick)" stroke="none"></path>
+        <path id="lineQRight" d="" fill="none" stroke="#00DDFF" stroke-width="2.2"></path>
+        <path id="lineBase" d="" fill="none" stroke="#34d399" stroke-width="1.2" stroke-dasharray="5 3"></path>
+        <text x="16" y="22" font-family="Poppins,sans-serif" font-size="12" fill="#34d399" font-weight="600">Separated — Baseflow + Quickflow</text>
+        <text x="16" y="270" font-family="Poppins,sans-serif" font-size="11" fill="#94a3b8">Day of year →</text>
+      </svg>
+    </div>
+    <div class="compare-divider" id="cmpDivider" style="left: 50%;"></div>
+    <div class="compare-handle" id="cmpHandle" style="left: 50%;"><span aria-hidden="true">↔</span></div>
+    <div class="compare-label left">Before</div>
+    <div class="compare-label right">After</div>
+  </div>
+  <p class="cmp-keys">Keyboard: focus the divider (Tab), then use ← → to move it, Home/End for the ends.</p>
+  <div class="legend" aria-label="Legend">
+    <span class="legend-item"><span class="sw sw-base" aria-hidden="true"></span>Baseflow (solid green area, dashed line)</span>
+    <span class="legend-item"><span class="sw sw-quick" aria-hidden="true"></span>Quickflow (hatched blue area)</span>
+    <span class="legend-item"><span class="sw sw-total" aria-hidden="true"></span>Total Q (solid cyan line)</span>
+  </div>
+
+  <p style="font-size:13px;color:var(--muted);">
+    Synthetic data, α = <span id="cmpBfi">0.925 · BFI = 0.742</span>. The real split depends on the actual gauge record — Modules 8 and 10 bundle real CAMELS-US observations you can run through this filter.
+  </p>
+</div>
+
+<!-- §5 QUIZ -->
+<div id="sec-quiz" class="wide card" data-aihydro-editable="prose">
+  <h2>5 · Checkpoint</h2>
+  <p>Answer every item correctly to mark this module complete. Wrong answers can be changed and checked again; the numeric answers are computed from the series on this page.</p>
+  <div id="bfQuiz"></div>
+</div>
+
+<!-- §6 PROVENANCE -->
+<div id="sec-prov" class="wide card refs" data-aihydro-editable="prose">
+  <h2>Sources &amp; Further Reading</h2>
+  <ol>
+    <li><em>Nathan, R. J. &amp; McMahon, T. A. (1990).</em> Evaluation of automated techniques for base flow and recession analyses. <em>Water Resources Research</em>, 26(7), 1465–1473. doi:10.1029/WR026i007p01465 — evaluates recursive baseflow filters; α = 0.925 is commonly used for daily data (e.g. here).</li>
+    <li><em>Ladson, A. R., Brown, R., Neal, B. &amp; Nathan, R. (2013).</em> A standard approach to baseflow separation using the Lyne and Hollick filter. <em>Australasian Journal of Water Resources</em>, 17(1). doi:10.7158/13241583.2013.11465417 — proposes a standardised procedure including reflection of the series; the CAMELS attribute documentation cites this paper for its baseflow index.</li>
+    <li><em>Eckhardt, K. (2005).</em> How to construct recursive digital filters for baseflow separation. <em>Hydrological Processes</em>, 19(2), 507–515. doi:10.1002/hyp.5675 — a two-parameter alternative; shows the BFI depends on the filter.</li>
+  </ol>
+  <dl class="provenance">
+    <div class="prov-item"><dt>Author</dt><dd>Mohammad Galib · Purdue University</dd></div>
+    <div class="prov-item"><dt>License</dt><dd>CC-BY-4.0 — free to reuse with attribution</dd></div>
+    <div class="prov-item"><dt>Module ID</dt><dd><code>baseflow-separation</code> · v0.3.0</dd></div>
+    <div class="prov-item"><dt>Course</dt><dd>Introduction to Hydrology · <code>intro-hydro-2026</code></dd></div>
+    <div class="prov-item"><dt>Data</dt><dd>SYNTHETIC hydrograph from a deterministic formula (no random numbers); no real gauge data</dd></div>
+    <div class="prov-item"><dt>Dependencies</dt><dd>numpy, matplotlib (kernel cell); compare wipe is pure DOM; filter shared with all modules (shared/lyne_hollick.js and .py)</dd></div>
+  </dl>
+</div>
+
+  <!-- Made with AI-Hydro -->
+  <div class="aihydro-made-with" style="border-top:1px solid var(--border, rgba(125,211,252,0.10)); margin-top:32px; padding:18px 0; display:flex; align-items:center; justify-content:space-between; gap:12px; font-family:'Poppins',sans-serif; font-size:11px; color:var(--muted,#94a3b8);">
+    <span class="aihydro-mini-logo" style="display:inline-flex; align-items:center; gap:6px;">
+      <svg width="20" height="20" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="aihydroMiniGrad" x1="50" y1="10" x2="50" y2="90" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#00A3FF"/><stop offset="100%" stop-color="#00DDFF"/></linearGradient></defs>
+        <path d="M50 10 C50 10 25 35 25 55 C25 70 35 85 50 85 C65 85 75 70 75 55 C75 35 50 10 50 10 Z" fill="url(#aihydroMiniGrad)"/>
+      </svg>
+      Made with <a href="https://github.com/AI-Hydro/AI-Hydro" target="_blank" rel="noopener" style="color:var(--cyan,#00DDFF);text-decoration:none;">AI-Hydro</a>
+    </span>
+    <span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:var(--cyan,#00DDFF);text-decoration:none;">CC-BY-4.0</a></span>
+  </div>
+</main>
+<script>
+/*@@BEGIN js:shared/ready.js@@*/
+/* Bridge readiness: ONE shared promise for the whole page.
+ *
+ * window.aihydro is injected by the AI-Hydro preview bridge, sometimes after the module's own
+ * scripts have run. Every call to whenReady() waits on the same promise, so at most one 50 ms
+ * poll exists per page no matter how many handlers call it (the old per-call setInterval leaked
+ * one timer per call when no bridge was present). The poll stops after about 10 s: outside the
+ * preview (a plain browser) the bridge never arrives and the callbacks never run, which is the
+ * intended standalone behaviour. Modules must render without the bridge.
+ *
+ * Single source of truth: shared/ready.js (inlined by scripts/build_modules.py).
+ */
+function aihydroReady() {
+  var st = window.__aihydroReadyState || (window.__aihydroReadyState = {});
+  if (!st.promise) st.promise = new Promise(function (resolve) { st.resolve = resolve; });
+  if (window.aihydro) { st.resolve(window.aihydro); return st.promise; }
+  if (!st.timer) {                       /* at most one poll; a later call re-arms it after a time-out */
+    var tries = 0;
+    st.timer = setInterval(function () {
+      if (window.aihydro) { clearInterval(st.timer); st.timer = null; st.resolve(window.aihydro); }
+      else if (++tries >= 200) { clearInterval(st.timer); st.timer = null; }
+    }, 50);
+  }
+  return st.promise;
+}
+function whenReady(fn) {
+  aihydroReady().then(function () { fn(); });
+}
+/*@@END js:shared/ready.js@@*/
+/*@@BEGIN js:shared/a11y.js@@*/
+/* Accessibility helpers shared by every module (keyboard access, live announcements,
+ * reduced motion). Single source of truth: shared/a11y.js, inlined by scripts/build_modules.py.
+ * Pure logic (keyValue) is unit-tested under node; the DOM helpers use only the standard DOM.
+ */
+var HydroA11y = (function () {
+  'use strict';
+
+  /* True when the user asked the OS/browser for less motion. Widgets must still update;
+     they just must not animate or autoplay on their own. */
+  function reducedMotion() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) { return false; }
+  }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  /* Round to the step grid anchored at min, trimming float noise. */
+  function snap(v, min, step) {
+    var n = Math.round((v - min) / step);
+    var out = min + n * step;
+    var decimals = (String(step).split('.')[1] || '').length;
+    return parseFloat(out.toFixed(Math.min(decimals + 2, 12)));
+  }
+
+  /* WAI-ARIA slider keys. Returns the new value, or null when the key is not handled. */
+  function keyValue(key, cur, o) {
+    var step = o.step || 1, page = o.page || step * 10, v;
+    switch (key) {
+      case 'ArrowRight': case 'ArrowUp':   v = cur + step; break;
+      case 'ArrowLeft':  case 'ArrowDown': v = cur - step; break;
+      case 'PageUp':   v = cur + page; break;
+      case 'PageDown': v = cur - page; break;
+      case 'Home': v = o.min; break;
+      case 'End':  v = o.max; break;
+      default: return null;
+    }
+    return clamp(snap(v, o.min, step), o.min, o.max);
+  }
+
+  /* One polite live region for short announcements (selected cell, new scenario, ...). */
+  function announce(msg) {
+    var el = document.getElementById('hydro-announcer');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'hydro-announcer';
+      el.className = 'hydro-sr-only';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      el.setAttribute('aria-atomic', 'true');
+      document.body.appendChild(el);
+    }
+    el.textContent = '';
+    el.textContent = String(msg);
+  }
+
+  /* Make `el` a keyboard-operable slider.
+       o = { label, min, max, step, page, get(), set(v), text(v) }
+     get() returns the current value, set(v) applies a new one (the caller redraws), text(v)
+     is the human-readable value for screen readers. Call the returned sync() after the value
+     changes by other means (mouse drag, a paired <input type=range>). */
+  function slider(el, o) {
+    el.setAttribute('role', 'slider');
+    el.setAttribute('tabindex', '0');
+    if (o.label) el.setAttribute('aria-label', o.label);
+    el.setAttribute('aria-valuemin', String(o.min));
+    el.setAttribute('aria-valuemax', String(o.max));
+    function sync() {
+      var v = o.get();
+      el.setAttribute('aria-valuenow', String(v));
+      el.setAttribute('aria-valuetext', o.text ? o.text(v) : String(v));
+    }
+    el.addEventListener('keydown', function (ev) {
+      var nv = keyValue(ev.key, o.get(), o);
+      if (nv === null) return;
+      ev.preventDefault();
+      if (nv !== o.get()) o.set(nv);
+      sync();
+    });
+    sync();
+    return { sync: sync };
+  }
+
+  /* Make a non-button element (a card, a node) operable from the keyboard: role, tab stop, and
+     Enter/Space as well as click all call fn. */
+  function activatable(el, fn, role) {
+    if (!el.getAttribute('role')) el.setAttribute('role', role || 'button');
+    if (el.getAttribute('tabindex') === null) el.setAttribute('tabindex', '0');
+    el.addEventListener('click', fn);
+    el.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fn(ev); }
+    });
+  }
+
+  /* [data-scroll="section-id"] elements scroll to that section (replaces inline onclick). */
+  function wireScrollNav() {
+    var nodes = document.querySelectorAll('[data-scroll]');
+    for (var i = 0; i < nodes.length; i++) (function (node) {
+      activatable(node, function () {
+        var t = document.getElementById(node.getAttribute('data-scroll'));
+        if (!t) return;
+        t.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+        t.setAttribute('tabindex', '-1');
+        try { t.focus({ preventScroll: true }); } catch (e) {}
+      });
+    })(nodes[i]);
+  }
+
+  /* Mark readouts as polite live regions so screen readers hear changed values. */
+  function live(ids) {
+    ids.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.setAttribute('aria-live', 'polite');
+      el.setAttribute('aria-atomic', 'true');
+    });
+  }
+
+  return { reducedMotion: reducedMotion, keyValue: keyValue, snap: snap, announce: announce,
+           slider: slider, live: live, activatable: activatable, wireScrollNav: wireScrollNav };
+})();
+/*@@END js:shared/a11y.js@@*/
+/*@@BEGIN js:shared/quiz.js@@*/
+/* HydroQuiz: the one checkpoint engine used by every module.
+ *
+ * Behaviour (the contract the tests pin):
+ *  - nothing about the answer is in the DOM before the first attempt (no pre-marked option, no
+ *    explanation text); the specification lives in the module's script, not the markup;
+ *  - every item can be answered again and again; a wrong attempt gets feedback for THAT answer but
+ *    never names the right one; after two wrong attempts a "Show explanation" button appears;
+ *  - a correct attempt shows the explanation; revealing an answer does not count as correct;
+ *  - fully keyboard operable (native radio group or text field + a Check button; Enter checks a
+ *    numeric answer) and announced through role=status live regions;
+ *  - numeric items take their answer from a function over the lesson's own data or code, so the
+ *    expected value can never be typed in by hand and drift from the lesson;
+ *  - completion goes to the AI-Hydro host as `artifact/quizComplete` with an explicit target
+ *    origin (the embedding window's origin), never '*'. If that origin cannot be determined, or
+ *    the page is standalone, nothing is posted.
+ *
+ * Item specification:
+ *   (prompt may be a function, so numbers quoted in the question come from the lesson's data too)
+ *   { id, type:'choice', prompt, options:[text,...], correct:index|function,
+ *     feedback:[text|null,...],            // shown when that option is chosen and wrong
+ *     explain:text|function }              // shown when correct (and on "Show explanation")
+ *   { id, type:'numeric', prompt, answer:number|function, tol:{abs,rel}, unit, format:function,
+ *     hint:text|function, explain:text|function(answer) }
+ *
+ * Single source of truth: shared/quiz.js (inlined by scripts/build_modules.py).
+ */
+var HydroQuiz = (function () {
+  'use strict';
+
+  var instances = {};
+  var lastReport = null;
+
+  function resolve(v, arg) { return typeof v === 'function' ? v(arg) : v; }
+
+  /* "0.74", "0,74", "1 350", "1,350", "−3", "12 mm", "45%" -> number; anything else -> null */
+  function parseNumber(text) {
+    var s = String(text == null ? '' : text).replace(/−/g, '-').replace(/[  ]/g, ' ').trim();
+    var m = /^([+-]?[0-9][0-9 ,.]*(?:e[+-]?[0-9]+)?|[+-]?\.[0-9]+)\s*(?:%|[A-Za-z°µμ\/²³·^ -]*)$/i.exec(s);
+    if (!m) return null;
+    var n = m[1].replace(/ /g, '');
+    if (n.indexOf('.') >= 0 && n.indexOf(',') >= 0) n = n.replace(/,/g, '');
+    else if (/^[+-]?[0-9]{1,3}(,[0-9]{3})+$/.test(n)) n = n.replace(/,/g, '');
+    else n = n.replace(',', '.');
+    if (!/^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?$/i.test(n)) return null;
+    var v = parseFloat(n);
+    return isFinite(v) ? v : null;
+  }
+
+  function tolerance(item, ans) {
+    var t = item.tol || {};
+    var abs = typeof t.abs === 'number' ? t.abs : 0;
+    var rel = typeof t.rel === 'number' ? t.rel : (typeof t.abs === 'number' ? 0 : 0.02);
+    return Math.max(abs, rel * Math.abs(ans));
+  }
+
+  function gradeChoice(item, idx) {
+    if (idx === null || idx === undefined || idx < 0) return { status: 'empty' };
+    return { status: idx === resolve(item.correct) ? 'correct' : 'incorrect', choice: idx };
+  }
+
+  function gradeNumeric(item, text) {
+    var v = parseNumber(text);
+    if (v === null) return { status: 'invalid' };
+    var ans = resolve(item.answer);
+    var tol = tolerance(item, ans);
+    var ok = Math.abs(v - ans) <= tol;
+    return { status: ok ? 'correct' : 'incorrect', value: v, answer: ans, tol: tol, direction: v > ans ? 'high' : 'low' };
+  }
+
+  function fmt(item, v) {
+    if (item.format) return item.format(v);
+    var s = Math.abs(v) >= 1000 ? String(Math.round(v)) : String(parseFloat(v.toPrecision(4)));
+    return s + (item.unit ? ' ' + item.unit : '');
+  }
+
+  function feedbackText(item, res) {
+    if (res.status === 'correct') {
+      var ex = item.type === 'numeric' ? resolve(item.explain, res.answer) : resolve(item.explain);
+      return '✓ Correct. ' + (ex || '');
+    }
+    if (item.type === 'numeric') {
+      var hint = resolve(item.hint, res.answer);
+      return '✗ Not quite: your value is too ' + res.direction + '. ' + (hint || 'Recompute it from the numbers in the lesson and try again.');
+    }
+    var fb = item.feedback && item.feedback[res.choice];
+    return '✗ Not quite. ' + (fb || 'Re-read the section above and try again.');
+  }
+
+  function revealText(item) {
+    if (item.type === 'numeric') {
+      var a = resolve(item.answer);
+      return 'Answer: ' + fmt(item, a) + '. ' + (resolve(item.explain, a) || '');
+    }
+    var c = resolve(item.correct);
+    return 'Answer: ' + item.options[c] + '. ' + (resolve(item.explain) || '');
+  }
+
+  /* A numeric constant read from the text of a code cell (e.g. `C = 0.35`), so an answer is
+     computed from the very numbers the learner reads in the cell. */
+  function sourceConstant(cellId, name) {
+    var pre = document.querySelector('[data-aihydro-cell-id="' + cellId + '"] .aihydro-source');
+    var m = pre && new RegExp('^\\s*' + name + '\\s*=\\s*([-+0-9._eE]+)', 'm').exec(pre.textContent);
+    if (!m) throw new Error('constant ' + name + ' not found in cell ' + cellId);
+    return parseFloat(m[1].replace(/_/g, ''));
+  }
+
+  /* The window that embeds this page, as an origin string, or null (standalone / unknown). */
+  function parentOrigin(win) {
+    win = win || window;
+    try { if (!win.parent || win.parent === win) return null; } catch (e) { return null; }
+    var o = null;
+    try { var a = win.location && win.location.ancestorOrigins; if (a && a.length) o = a[0]; } catch (e) { o = null; }
+    if (!o || o === 'null') {
+      try { o = win.document.referrer ? new URL(win.document.referrer).origin : null; } catch (e) { o = null; }
+    }
+    return o && o !== 'null' ? o : null;
+  }
+
+  /* artifact/quizComplete exactly as the AI-Hydro bridge sends it, but to a named origin. */
+  function postComplete(quizId, passed, score, total, win) {
+    win = win || window;
+    var origin = parentOrigin(win);
+    lastReport = { quizId: quizId, passed: passed, score: score, total: total, origin: origin, posted: false };
+    if (!origin) return false;
+    var base = win.__aihydroArtifact || {};
+    var msg = { source: 'aihydro-artifact' };
+    for (var k in base) msg[k] = base[k];
+    msg.type = 'artifact/quizComplete';
+    msg.quizId = quizId; msg.passed = passed; msg.score = score; msg.total = total;
+    try { win.parent.postMessage(msg, origin); lastReport.posted = true; } catch (e) { return false; }
+    return true;
+  }
+
+  function el(tag, props, kids) {
+    var e = document.createElement(tag);
+    if (props) for (var k in props) {
+      if (k === 'class') e.className = props[k];
+      else if (k === 'text') e.textContent = props[k];
+      else e.setAttribute(k, props[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+
+  function mount(root, spec) {
+    var quizId = spec.quizId;
+    var items = spec.items;
+    var rec = {};            // id -> { attempts, correct, revealed, node refs }
+    var list = el('ol', { 'class': 'hq-list' });
+    var summary = el('p', { 'class': 'hq-summary', role: 'status', 'aria-live': 'polite' });
+
+    root.setAttribute('class', 'hq');
+    root.setAttribute('data-hq-quiz', quizId);
+
+    function counts() {
+      var n = 0;
+      items.forEach(function (it) { if (rec[it.id].correct) n++; });
+      return n;
+    }
+    function updateSummary() {
+      var n = counts(), total = items.length;
+      summary.textContent = n === total
+        ? 'All ' + total + ' correct ✓ Checkpoint complete.'
+        : n + ' of ' + total + ' correct. Wrong answers can be changed and checked again.';
+      summary.setAttribute('data-complete', n === total ? '1' : '0');
+    }
+
+    items.forEach(function (it, qi) {
+      var r = rec[it.id] = { attempts: 0, correct: false, revealed: false, radios: [], input: null };
+      var uid = quizId + '-' + it.id;
+      var fb = el('div', { 'class': 'hq-feedback', id: uid + '-fb', role: 'status', 'aria-live': 'polite' });
+      var check = el('button', { 'class': 'hq-check', type: 'button', text: 'Check answer' });
+      var reveal = el('button', { 'class': 'hq-reveal', type: 'button', text: 'Show explanation', hidden: 'hidden' });
+      var legend = el('legend', { 'class': 'hq-prompt', text: (qi + 1) + ' · ' + resolve(it.prompt) });
+      var body;
+
+      if (it.type === 'numeric') {
+        var input = el('input', { 'class': 'hq-input', type: 'text', inputmode: 'decimal', autocomplete: 'off',
+                                  id: uid + '-in', 'aria-describedby': uid + '-fb' });
+        r.input = input;
+        input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); doCheck(); } });
+        body = el('div', { 'class': 'hq-numeric' }, [
+          el('label', { 'class': 'hq-numlabel', 'for': uid + '-in', text: 'Your answer' + (it.unit ? ' (' + it.unit + ')' : '') }),
+          input
+        ]);
+      } else {
+        body = el('div', { 'class': 'hq-options' });
+        it.options.forEach(function (text, oi) {
+          var radio = el('input', { type: 'radio', name: uid, value: String(oi), 'aria-describedby': uid + '-fb' });
+          r.radios.push(radio);
+          body.appendChild(el('label', { 'class': 'hq-opt' }, [radio, el('span', { text: text })]));
+        });
+      }
+
+      function selected() {
+        for (var i = 0; i < r.radios.length; i++) if (r.radios[i].checked) return i;
+        return -1;
+      }
+      function doCheck() {
+        var res = it.type === 'numeric' ? gradeNumeric(it, r.input.value) : gradeChoice(it, selected());
+        if (res.status === 'empty' || res.status === 'invalid') {
+          fb.textContent = res.status === 'empty' ? 'Choose an answer first, then check it.' : 'Enter a number (for example 0.74), then check it.';
+          item.setAttribute('data-state', 'pending');
+          return;
+        }
+        r.attempts++;
+        r.correct = res.status === 'correct';
+        item.setAttribute('data-state', r.correct ? 'correct' : 'incorrect');
+        fb.textContent = feedbackText(it, res);
+        check.textContent = 'Check again';
+        if (!r.correct && r.attempts >= 2) reveal.removeAttribute('hidden');
+        updateSummary();
+        postComplete(quizId, counts() === items.length, counts(), items.length);
+        if (spec.onChange) spec.onChange(api.state());
+      }
+      check.addEventListener('click', doCheck);
+      reveal.addEventListener('click', function () {
+        r.revealed = true;
+        item.setAttribute('data-state', r.correct ? 'correct' : 'revealed');
+        fb.textContent = revealText(it);
+      });
+      r.check = doCheck;
+
+      var fieldset = el('fieldset', { 'class': 'hq-fieldset' }, [
+        legend, body,
+        el('div', { 'class': 'hq-actions' }, [check, reveal]),
+        fb
+      ]);
+      var item = el('li', { 'class': 'hq-item', 'data-hq-item': it.id, 'data-state': '' }, [fieldset]);
+      list.appendChild(item);
+    });
+
+    root.appendChild(list);
+    root.appendChild(summary);
+    updateSummary();
+
+    var api = {
+      quizId: quizId,
+      state: function () {
+        var n = counts();
+        return { quizId: quizId, correct: n, total: items.length, passed: n === items.length,
+                 items: items.map(function (it) { return { id: it.id, attempts: rec[it.id].attempts, correct: rec[it.id].correct, revealed: rec[it.id].revealed }; }) };
+      },
+      /* test/programmatic hooks: answer an item then check it */
+      answer: function (id, value) {
+        var r = rec[id];
+        if (r.input) r.input.value = String(value);
+        else if (r.radios[value]) r.radios[value].checked = true;
+      },
+      check: function (id) { rec[id].check(); },
+      /* every item as the learner sees it plus the computed right answer, for tests that cross-check them independently */
+      describe: function () {
+        return items.map(function (it) {
+          return { id: it.id, type: it.type, prompt: resolve(it.prompt), options: it.options || null,
+                   expected: resolve(it.type === 'numeric' ? it.answer : it.correct),
+                   explain: it.type === 'numeric' ? resolve(it.explain, resolve(it.answer)) : resolve(it.explain) };
+        });
+      },
+      /* the computed right answer (index or number), for tests that cross-check it independently */
+      expected: function (id) {
+        for (var i = 0; i < items.length; i++) if (items[i].id === id) return resolve(items[i].type === 'numeric' ? items[i].answer : items[i].correct);
+        return undefined;
+      }
+    };
+    instances[quizId] = api;
+    return api;
+  }
+
+  return { mount: mount, parseNumber: parseNumber, gradeChoice: gradeChoice, gradeNumeric: gradeNumeric,
+           sourceConstant: sourceConstant, parentOrigin: parentOrigin, postComplete: postComplete, feedbackText: feedbackText,
+           revealText: revealText, tolerance: tolerance, instances: instances,
+           lastReport: function () { return lastReport; } };
+})();
+/*@@END js:shared/quiz.js@@*/
+</script>
+<script>
+(function () {
+  'use strict';
+
+  HydroA11y.wireScrollNav();
+
+  /* ── One Lyne–Hollick implementation (inlined from shared/lyne_hollick.js) ── */
+/*@@BEGIN js:shared/lyne_hollick.js@@*/
+/* Lyne–Hollick recursive digital filter, multi-pass with reflection; initial quickflow 0 for each pass.
+ *
+ * Each pass filters the baseflow produced by the PREVIOUS pass (not the raw
+ * series), alternating forward / backward / forward (after Ladson et al., 2013, who
+ * propose a standardised procedure including reflection of the series). The series is reflected at both ends before
+ * filtering so the recursion has a spin-up and the edges are not biased.
+ *
+ *   f_t = alpha * f_{t-1} + (1 + alpha) / 2 * (Q_t - Q_{t-1})     (quickflow)
+ *   f_t = max(f_t, 0)                                              (carried on)
+ *   b_t = max(Q_t - f_t, 0)                                        (baseflow)
+ *
+ * Single source of truth: shared/lyne_hollick.js (and its twin lyne_hollick.py).
+ * scripts/build_modules.py inlines this text into every module that uses it.
+ */
+function lyneHollick(Q, alpha, passes, reflect) {
+  if (alpha === undefined) alpha = 0.925;
+  if (passes === undefined) passes = 3;
+  if (reflect === undefined) reflect = 30;
+  var n = Q.length;
+  var r = Math.max(0, Math.min(reflect, n - 1));
+  var ext = [], i;
+  for (i = r; i >= 1; i--) ext.push(Q[i]);
+  for (i = 0; i < n; i++) ext.push(Q[i]);
+  for (i = 1; i <= r; i++) ext.push(Q[n - 1 - i]);
+  var m = ext.length, cur = ext;
+  var k = (1 + alpha) / 2;
+  for (var p = 0; p < passes; p++) {
+    var b = new Array(m), f = 0;
+    if (p % 2 === 0) {
+      b[0] = cur[0];
+      for (i = 1; i < m; i++) {
+        f = alpha * f + k * (cur[i] - cur[i - 1]);
+        if (f < 0) f = 0;
+        b[i] = Math.max(cur[i] - f, 0);
+      }
+    } else {
+      b[m - 1] = cur[m - 1];
+      for (i = m - 2; i >= 0; i--) {
+        f = alpha * f + k * (cur[i] - cur[i + 1]);
+        if (f < 0) f = 0;
+        b[i] = Math.max(cur[i] - f, 0);
+      }
+    }
+    cur = b;
+  }
+  return cur.slice(r, r + n);
+}
+function baseflowIndex(Q, base) {
+  var sq = 0, sb = 0;
+  for (var i = 0; i < Q.length; i++) { sq += Q[i]; sb += base[i]; }
+  return sq > 0 ? sb / sq : NaN;
+}
+/*@@END js:shared/lyne_hollick.js@@*/
+
+/*@@CORE-BEGIN@@*/
+  /* SYNTHETIC deterministic hydrograph (no random numbers): seasonal baseflow
+     plus 15 storm pulses routed through an exponential unit hydrograph. */
+  var STORM_DAYS = [12, 18, 34, 67, 98, 124, 155, 189, 210, 220, 251, 280, 305, 330, 352];
+  var STORM_AMPS = [18, 11, 26, 9, 30, 14, 12, 24, 10, 20, 13, 17, 8, 11, 19];
+  function makeSyntheticSeries () {
+    var n = 365, uh = [], s = 0, k, i, j;
+    for (k = 0; k < 20; k++) { uh.push(Math.exp(-k / 4)); s += uh[k]; }
+    for (k = 0; k < 20; k++) uh[k] = uh[k] / s;
+    var qf = new Array(n).fill(0), bTrue = [], Q = [];
+    for (j = 0; j < STORM_DAYS.length; j++)
+      for (k = 0; k < 20; k++)
+        if (STORM_DAYS[j] + k < n) qf[STORM_DAYS[j] + k] += STORM_AMPS[j] * uh[k];
+    for (i = 0; i < n; i++) {
+      bTrue.push(2.0 + 1.2 * Math.sin(2 * Math.PI * (i - 80) / 365));
+      Q.push(bTrue[i] + qf[i]);
+    }
+    return { Q: Q, bTrue: bTrue, qf: qf };
+  }
+/*@@CORE-END@@*/
+
+  var SERIES = makeSyntheticSeries();
+  var Q = SERIES.Q;
+
+  function sumArr (a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s; }
+  var TRUE_BFI = sumArr(SERIES.bTrue) / sumArr(Q);
+
+  /* ── SVG path helpers ── */
+  function buildCompareSVGs (base) {
+    var maxQ = Math.max.apply(null, Q) * 1.08;
+    var W = 700, H = 280, pad = 30;
+
+    function xPt (i) { return pad + (i / (Q.length - 1)) * (W - 2 * pad); }
+    function yPt (v) { return (H - pad) - (v / maxQ) * (H - 2 * pad); }
+
+    var areaL = '', lineL = '', i;
+    for (i = 0; i < Q.length; i++) {
+      var x = xPt(i), y = yPt(Q[i]);
+      if (i === 0) { areaL = 'M ' + x + ',' + y; lineL = 'M ' + x + ',' + y; }
+      else { areaL += ' L ' + x + ',' + y; lineL += ' L ' + x + ',' + y; }
+    }
+    for (i = Q.length - 1; i >= 0; i--) areaL += ' L ' + xPt(i) + ',' + yPt(0);
+    areaL += ' Z';
+    document.getElementById('pathQLeft').setAttribute('d', areaL);
+    document.getElementById('lineQLeft').setAttribute('d', lineL);
+
+    var baseArea = '', quickArea = '', lineR = '', lineB = '';
+    for (i = 0; i < Q.length; i++) {
+      var xx = xPt(i), yQ = yPt(Q[i]), yB = yPt(base[i]);
+      if (i === 0) { baseArea = 'M ' + xx + ',' + yB; quickArea = 'M ' + xx + ',' + yQ; lineR = 'M ' + xx + ',' + yQ; lineB = 'M ' + xx + ',' + yB; }
+      else { baseArea += ' L ' + xx + ',' + yB; quickArea += ' L ' + xx + ',' + yQ; lineR += ' L ' + xx + ',' + yQ; lineB += ' L ' + xx + ',' + yB; }
+    }
+    for (i = Q.length - 1; i >= 0; i--) baseArea += ' L ' + xPt(i) + ',' + yPt(0);
+    baseArea += ' Z';
+    for (i = Q.length - 1; i >= 0; i--) quickArea += ' L ' + xPt(i) + ',' + yPt(base[i]);
+    quickArea += ' Z';
+    document.getElementById('pathBase').setAttribute('d', baseArea);
+    document.getElementById('pathQuick').setAttribute('d', quickArea);
+    document.getElementById('lineQRight').setAttribute('d', lineR);
+    document.getElementById('lineBase').setAttribute('d', lineB);
+  }
+
+  /* ── Compare wipe interaction ── */
+  (function initCompare () {
+    var wrap    = document.getElementById('hydrographCompare');
+    var right   = document.getElementById('cmpRight');
+    var divider = document.getElementById('cmpDivider');
+    var handle  = document.getElementById('cmpHandle');
+    if (!wrap) return;
+
+    var dragging = false;
+
+    var cmpPct = 50, cmpSlider = null;
+    function setPos (frac) {
+      frac = Math.max(0.05, Math.min(0.95, frac));
+      cmpPct = Math.round(frac * 100);
+      var pct = (frac * 100).toFixed(1) + '%';
+      right.style.clipPath = 'inset(0 0 0 ' + pct + ')';
+      divider.style.left = pct;
+      handle.style.left  = pct;
+      if (cmpSlider) cmpSlider.sync();
+    }
+
+    /* keyboard + screen-reader access to the divider (the drag below stays for mouse and touch) */
+    cmpSlider = HydroA11y.slider(handle, {
+      label: 'Compare divider position', min: 5, max: 95, step: 5, page: 15,
+      get: function () { return cmpPct; }, set: function (v) { setPos(v / 100); },
+      text: function (v) { return v + ' percent across: left of the divider total flow only, right of it baseflow and quickflow separated'; }
+    });
+    setPos(0.5);
+
+    function onMove (cx) {
+      var rect = wrap.getBoundingClientRect();
+      setPos((cx - rect.left) / rect.width);
+    }
+
+    wrap.addEventListener('mousedown', function (e) { dragging = true; onMove(e.clientX); });
+    document.addEventListener('mousemove', function (e) { if (dragging) onMove(e.clientX); });
+    document.addEventListener('mouseup',   function ()  { dragging = false; });
+    wrap.addEventListener('touchstart', function (e) { dragging = true; onMove(e.touches[0].clientX); }, { passive: true });
+    document.addEventListener('touchmove', function (e) { if (dragging) onMove(e.touches[0].clientX); }, { passive: true });
+    document.addEventListener('touchend',  function ()  { dragging = false; });
+  })();
+
+  /* ── Alpha slider + bindParam + rewriteCell ── */
+  (function initAlphaSlider () {
+    var slider  = document.getElementById('alphaSlider');
+    var display = document.getElementById('alphaDisplay');
+    var bfiBar  = document.getElementById('bfiBar');
+    var bfiDisp = document.getElementById('bfiEstDisplay');
+    var srcPre  = document.getElementById('lhSource');
+    var cmpNote = document.getElementById('cmpBfi');
+    var hourly  = document.getElementById('hourlyAlpha');
+    var track   = document.getElementById('bfiTrack');
+    if (!slider) return;
+    HydroA11y.live(['bfiEstDisplay', 'cmpBfi', 'hourlyAlpha']);
+
+    function buildSource (alpha) {
+      return srcPre.textContent.replace(/^alpha = [\d.]+/m, 'alpha = ' + alpha.toFixed(3));
+    }
+
+    function update (alpha) {
+      display.textContent = alpha.toFixed(3);
+      var base = lyneHollick(Q, alpha);
+      var bfi = baseflowIndex(Q, base);
+      bfiBar.style.width  = (bfi * 100).toFixed(1) + '%';
+      track.setAttribute('aria-valuenow', bfi.toFixed(3));
+      bfiDisp.textContent = bfi.toFixed(3);
+      if (cmpNote) cmpNote.textContent = alpha.toFixed(3) + ' · BFI = ' + bfi.toFixed(3);
+      if (hourly) hourly.textContent = Math.pow(alpha, 1 / 24).toFixed(4);
+      buildCompareSVGs(base);
+
+      /* keep the visible source in sync first (works without the bridge), then
+         let the bridge rewrite the live cell if it is present */
+      srcPre.textContent = buildSource(alpha);
+      if (window.aihydro && window.aihydro.rewriteCell) {
+        window.aihydro.rewriteCell('lh-filter', function () { return srcPre.textContent; }, false /* user clicks Run */);
+      }
+    }
+
+    slider.addEventListener('input', function () { update(parseFloat(slider.value)); });
+    update(parseFloat(slider.value));
+
+  })();
+
+  /* ── Checkpoint (shared engine; numeric and interpretive answers are computed from this page's series) ── */
+  var BFQ_ALPHAS = [0.80, 0.90, 0.95, 0.98];
+  function bfiAt (a) { return baseflowIndex(Q, lyneHollick(Q, a)); }
+  window.__bfQuiz = HydroQuiz.mount(document.getElementById('bfQuiz'), {
+    quizId: 'baseflow-separation-checkpoint', moduleId: 'baseflow-separation',
+    items: [
+      { id: 'q1', type: 'choice', prompt: 'The Baseflow Index (BFI) is defined as…',
+        options: ['Peak flow divided by mean annual flow', 'Total baseflow volume divided by total streamflow volume', 'The recession constant of the hydrograph falling limb'],
+        correct: 1, feedback: ['That is a flood-frequency style ratio, not the BFI.', null, 'The recession constant describes how quickly flow falls, not the fraction of flow that is baseflow.'],
+        explain: 'BFI = Σ baseflow / Σ total Q, a volume ratio between 0 and 1.' },
+      { id: 'q2', type: 'choice', prompt: 'In the Lyne–Hollick filter, increasing α closer to 1 will…',
+        options: ['Increase the estimated BFI', 'Leave the BFI unchanged', 'Decrease the estimated BFI (more conservative baseflow)'],
+        correct: 2, feedback: ['Higher α lets quickflow persist longer, so the baseflow line sits lower and the estimate is smaller, not larger. Drag the slider and watch the BFI bar.', 'α is the key sensitivity parameter: changing it always changes the BFI estimate.', null],
+        explain: 'Higher α lets quickflow persist, so the baseflow line is lower and the BFI falls; the slider shows the same thing.' },
+      { id: 'q3', type: 'choice', prompt: 'Which type of catchment would you expect to have a high BFI (close to 1)?',
+        options: ['A spring-fed chalk stream with a thick, permeable aquifer', 'An impervious urban catchment with fast storm drains', 'A steep mountain catchment dominated by snowmelt'],
+        correct: 0, feedback: [null, 'Urban and impervious catchments route almost all rain to the stream quickly, which gives a very low BFI.', 'Snowmelt is a large quickflow pulse; it tends to lower the BFI, not raise it.'],
+        explain: 'A deep, permeable aquifer releases water slowly, so most of the flow is baseflow.' },
+      { id: 'q4', type: 'numeric', prompt: 'Set α = 0.980 in §3 (or run the cell with alpha = 0.98). What BFI does the filter give for the SYNTHETIC series? Give 3 decimals.',
+        answer: function () { return bfiAt(0.98); }, tol: { abs: 0.003 },
+        hint: 'Drag the α slider in §3 to 0.980 and read the BFI bar, or change alpha in the cell.',
+        explain: function (a) { return 'At α = 0.980 the filter classes ' + (a * 100).toFixed(1) + '% of the flow as baseflow, down from ' + (bfiAt(0.925) * 100).toFixed(1) + '% at α = 0.925.'; } },
+      { id: 'q5', type: 'choice', prompt: 'This series is synthetic, so its true baseflow share is known (printed by the cell as BFI (true)). Which of these α values brings the filter\'s BFI closest to that true value?',
+        options: BFQ_ALPHAS.map(function (a) { return 'α = ' + a.toFixed(2); }),
+        correct: function () { var best = 0; BFQ_ALPHAS.forEach(function (a, i) { if (Math.abs(bfiAt(a) - TRUE_BFI) < Math.abs(bfiAt(BFQ_ALPHAS[best]) - TRUE_BFI)) best = i; }); return best; },
+        feedback: BFQ_ALPHAS.map(function (a) { return 'At α = ' + a.toFixed(2) + ' the filter BFI is ' + bfiAt(a).toFixed(3) + ' against a true value of ' + TRUE_BFI.toFixed(3) + '; another choice is closer.'; }),
+        explain: 'The filter BFI changes smoothly with α, so the best α here is the one that happens to land nearest the true share (' + TRUE_BFI.toFixed(3) + '). On a real gauge no true value exists, which is why α is a calibration choice and the BFI a filter output.' }
+    ]
+  });
+
+})();
+
+</script>
+<script>
+  (function(){
+    var inPreview = (window.AIHYDRO_HTML_PREVIEW_STANDALONE === true) ||
+                    (typeof window.aihydro !== 'undefined') ||
+                    (typeof window.acquireVsCodeApi === 'function');
+    if (inPreview) return;
+    document.querySelectorAll('.aihydro-run').forEach(function(btn){
+      btn.disabled = true;
+      btn.innerHTML = '🔒 Open in AI-Hydro to run';
+      btn.style.opacity = '0.55';
+      btn.style.cursor = 'not-allowed';
+    });
+  })();
+</script>
+
+</body></html>

@@ -616,6 +616,12 @@ export const e2e = test
 									`--install-extension=${path.join(E2ETestHelper.CODEBASE_ROOT_DIR, "dist", "e2e.vsix")}`,
 									`--extensionDevelopmentPath=${E2ETestHelper.CODEBASE_ROOT_DIR}`,
 								]),
+						// Test-only network redirect (see fixtures/net-redirect-extension): loaded only when a spec asks for it.
+						...(process.env.AIHYDRO_E2E_NET_REDIRECT
+							? [
+									`--extensionDevelopmentPath=${path.join(E2ETestHelper.E2E_TESTS_DIR, "fixtures", "net-redirect-extension")}`,
+								]
+							: []),
 						workspacePath,
 					],
 				})

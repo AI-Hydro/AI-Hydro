@@ -1,0 +1,15 @@
+{
+	"source": {
+		"repository": "https://github.com/AI-Hydro/Modules",
+		"commit": "5a096ed00742e749dcfadfda4dc825b24335c988",
+		"note": "Four lesson files are byte-for-byte copies of modules/<id>/module.html at this commit; their sha256 equals the files[].sha256 that Modules' api/courses.json lists for intro-hydro-2026 at the same commit. courses/intro-to-hydrology/course.json is that course's manifest cut down to these four lessons (modules and prerequisites unchanged); it is not a published file, so its sha256 is the sha256 of this copy."
+	},
+	"publishedBy": "api/courses.json files[]",
+	"files": {
+		"courses/intro-to-hydrology/course.json": "38aca41488ed5e07b92ef1013ffd02ddcf632502ddfc801f3127e2db58b0a6ed",
+		"modules/baseflow-separation/module.html": "e703349a2d579a12052ac820e865df2cbe2e8c44b10b11cbe6e782d1adf408a0",
+		"modules/reading-a-hydrograph/module.html": "46a8eb909f0a4b6bd5ca064f62a0a8f773920935cc74c6d12590564dfb1e5159",
+		"modules/real-streamflow-data/module.html": "f45b28a9ccbf5d9681a66201b00e116905e742a53d4d873ec6d922ffc7dfc5ad",
+		"modules/water-cycle-in-motion/module.html": "9040e72d333dfc2bc58ecc77bc3f176b4ee6c9a8c66033cb5027d96b0b207589"
+	}
+}
