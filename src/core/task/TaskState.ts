@@ -25,6 +25,8 @@ export class TaskState {
 	studioFocus?: StudioRef
 	/** Per-task fence secret for the Studio block. Never sent on its own, never stored on disk. */
 	studioNonce?: string
+	/** Refs the learner typed since the last send (captured where their text enters; see StudioContextForTask). */
+	pendingStudioRefs?: StudioRef[]
 
 	/**
 	 * Every change to the deleted range goes through here: whatever the model was sent earlier may now be cut from

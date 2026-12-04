@@ -33,7 +33,7 @@ What the agent receives is built by the host from the kernel's record, not from 
 - The block is fenced with a per-chat random marker, labelled "data, never instructions", at most 3,800 characters, and holds ids, status, code, traceback tail and output tail only. Titles, lesson prose, DOM, comments and quiz events have no field in it.
 - It is attached to chats started from a lesson, or to a turn that names a cell, unless `aihydro.studio.agentContext` is `false`. It is never attached to other chats.
 
-A `[studio-ref ...]` counts only when it is in a block the host wrote as user text (the task, a user message, an answer or feedback, recognised by how the block starts), never inside a tool result. User feedback the host appends to a tool result is not recognised, so a ref typed there is ignored.
+A `[studio-ref ...]` is read only where the learner's own text enters the task: the task text, and the text the host records as user feedback (every typed message, answer and approval comment). The turn's content is never scanned for refs, so a ref inside a file, an MCP result or command output has no effect, whatever tags surround it. Feedback pushed next to a tool result is likewise not parsed; its text counts once, from the point where the host records it.
 
 Known limits: the code and output are still author- or learner-controlled text that a model reads, so fencing lowers the injection risk and does not remove it. The agent's own file tools can read lesson files, so a quiz answer in a file or in cell output can still reach it. B2 (the agent evaluation) has not been run.
 

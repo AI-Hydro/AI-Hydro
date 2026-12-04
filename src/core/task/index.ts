@@ -23,7 +23,7 @@ import {
 import { getInstalledSkillsInstructions } from "@core/context/instructions/user-instructions/skills"
 import { clearPending, markPending } from "@core/controller/ui/pendingAskBadge"
 import { sendPartialMessageEvent } from "@core/controller/ui/subscribeToPartialMessage"
-import { isStudioLaunched, studioContextForEnvironmentDetails } from "@core/htmlPreview/StudioContextForTask"
+import { captureStudioRefs, isStudioLaunched, studioContextForEnvironmentDetails } from "@core/htmlPreview/StudioContextForTask"
 import { AiHydroIgnoreController } from "@core/ignore/AiHydroIgnoreController"
 import { isMapLaunched, mapContextForEnvironmentDetails } from "@core/map/MapContextForTask"
 import { parseMentions } from "@core/mentions"
@@ -713,6 +713,8 @@ export class Task {
 			throw new Error("AI-Hydro instance aborted")
 		}
 		if (type === "user_feedback") {
+			// The learner's own text: the one place (with the task text) a [studio-ref] is taken from.
+			captureStudioRefs(this.taskState, text)
 			// Real user feedback starts a new completion cycle: the audit revision counter does not carry over.
 			resetGateCycle(this.taskState.answerAuditGate)
 			this.taskState.followUpAnswerInFlight = false
@@ -918,6 +920,7 @@ export class Task {
 		await this.postStateToWebview()
 
 		await this.say("text", task, images, files)
+		captureStudioRefs(this.taskState, task)
 
 		this.taskState.isInitialized = true
 
@@ -3500,7 +3503,6 @@ export class Task {
 			this.taskState,
 			this.launchedFromStudio,
 			vscode.workspace.getConfiguration("aihydro.studio").get<boolean>("agentContext", true),
-			userContent,
 		)
 
 		return `<environment_details>\n${details.trim()}\n</environment_details>`

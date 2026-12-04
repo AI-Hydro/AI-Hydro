@@ -181,30 +181,20 @@ export function isStudioLaunched(launch?: { origin?: string }, historyItem?: { o
 }
 
 /**
- * What a host-written user block looks like at its start. The turn's content is a list of text blocks with no record of
- * where each came from, so the origin is read from the block's own first characters: the task block, a user message
- * (with the two lead-ins the host adds), a follow-up answer or feedback. A tool result starts with its own header
- * (`[read_file for ...] Result:`, "Command executed...") and can hold a tag further in, so only a block that begins
- * with one of these counts, and only the text inside that opening tag is read.
- *
- * Known limit: user feedback the host appends to a tool result (a command still running, a denied tool) sits in a
- * block that starts with the tool's text, so a ref typed there is not recognised. That fails closed.
+ * Refs are taken where the learner's own text enters the task, never by scanning the content of a turn. The turn's
+ * content is a list of text blocks with no record of where each came from, and a tool result (a file, an MCP
+ * result, command output) can contain any tag or ref a document author wrote. The two entry points are the task text
+ * (`startTask`) and `say("user_feedback")`, which every path that shows or records the learner's typed text goes
+ * through. The text is parsed there, before any tool output exists, and the refs wait in `pendingStudioRefs` until the
+ * next environment details consume them.
  */
-const USER_BLOCK_START =
-	/^(?:New instructions for task continuation:\n|New message to respond to with plan_mode_respond tool \([^)\n]*\):\n)?<(task|user_message|feedback|answer)>\n?/
+const MAX_PENDING_REFS = 8
 
-/** The refs in this turn's user-authored text. Tool results are not user text and never count. */
-export function studioRefsInUserContent(userContent: ReadonlyArray<{ type: string; text?: string }>): StudioRef[] {
-	const refs: StudioRef[] = []
-	for (const block of userContent) {
-		if (block.type !== "text" || !block.text) continue
-		const start = USER_BLOCK_START.exec(block.text.trimStart())
-		if (!start) continue
-		const body = block.text.trimStart().slice(start[0].length)
-		const close = body.lastIndexOf(`</${start[1]}>`)
-		refs.push(...findStudioRefs(close < 0 ? body : body.slice(0, close)))
-	}
-	return refs
+export function captureStudioRefs(state: Pick<StudioContextState, "pendingStudioRefs">, userText: string | undefined): void {
+	if (!userText) return
+	const found = findStudioRefs(userText)
+	if (found.length === 0) return
+	state.pendingStudioRefs = [...(state.pendingStudioRefs ?? []), ...found].slice(-MAX_PENDING_REFS)
 }
 
 export function decideStudioContextInjection(
@@ -221,6 +211,8 @@ export interface StudioContextState {
 	lastInjectedStudioContext?: string
 	studioFocus?: StudioRef
 	studioNonce?: string
+	/** Refs from the learner's own text since the last send, set by `captureStudioRefs` and consumed below. */
+	pendingStudioRefs?: StudioRef[]
 }
 
 /**
@@ -233,13 +225,13 @@ export function studioContextForEnvironmentDetails(
 	state: StudioContextState,
 	launchedFromStudio: boolean,
 	enabled: boolean,
-	userContent: ReadonlyArray<{ type: string; text?: string }>,
 ): string {
+	const refs = state.pendingStudioRefs ?? []
+	state.pendingStudioRefs = []
 	if (!enabled) {
 		state.lastInjectedStudioContext = undefined
 		return ""
 	}
-	const refs = studioRefsInUserContent(userContent)
 	if (!launchedFromStudio && refs.length === 0) return ""
 	const named = refs.length > 0
 	if (named) state.studioFocus = refs[refs.length - 1]
