@@ -404,7 +404,7 @@ ${buildThemeTokenCss()}
   border-color: var(--aihydro-border-strong);
   background: var(--aihydro-tint);
 }
-.aihydro-copy {
+.aihydro-copy, .aihydro-ask, .aihydro-explain-error {
   font-family: var(--aihydro-font-ui);
   font-weight: 600;
   font-size: 11px;
@@ -418,7 +418,9 @@ ${buildThemeTokenCss()}
   transition: color 0.15s, border-color 0.15s, background 0.15s;
   margin-left: auto;
 }
-.aihydro-copy:hover { color: var(--aihydro-cyan); border-color: var(--aihydro-border-strong); background: var(--aihydro-tint); }
+.aihydro-ask, .aihydro-explain-error { margin-left: 6px; }
+.aihydro-explain-error[hidden] { display: none; }
+.aihydro-copy:hover, .aihydro-ask:hover, .aihydro-explain-error:hover { color: var(--aihydro-cyan); border-color: var(--aihydro-border-strong); background: var(--aihydro-tint); }
 .aihydro-copy.copied { color: var(--hy-ok); border-color: var(--hy-ok); }
 .aihydro-output-wrap {
   position: relative;
@@ -1130,6 +1132,7 @@ ${SCENE3D_FALLBACK_JS}
     // cost; tell the learner that's what the wait is rather than dead air.
     var warming = !window.__aihydroKernelWarmed;
     cell.setAttribute("data-aihydro-cell-status", warming ? "warming" : "running");
+    syncExplainButton(cell);
     setRunButtonBusy(cell, true);
     if (output) {
       announceCell(cell, cellLabel(cell) + " is running.");
@@ -1183,10 +1186,17 @@ ${SCENE3D_FALLBACK_JS}
     document.querySelectorAll(".aihydro-cell-status-live").forEach(function(n) { n.textContent = ""; });
     document.querySelectorAll(".aihydro-cell").forEach(function(cell) {
       cell.removeAttribute("data-aihydro-cell-status");
+      syncExplainButton(cell);
       setRunButtonBusy(cell, false);
     });
     var legacy = document.getElementById("pythonOutput");
     if (legacy) legacy.textContent = "";
+  }
+
+  // "Explain this error" shows only on a cell whose last run failed.
+  function syncExplainButton(cell) {
+    var btn = cell.querySelector(".aihydro-explain-error");
+    if (btn) btn.hidden = cell.getAttribute("data-aihydro-cell-status") !== "error";
   }
 
   function wireCells() {
@@ -1276,6 +1286,42 @@ ${SCENE3D_FALLBACK_JS}
         }
       }
 
+      // ── Ask AI-Hydro / Explain this error ───────────────────────────
+      // Each posts the cell id only. The shell asks the learner to confirm, and the host decides
+      // what the agent receives (the code that ran, its error and output), never this page.
+      var cellLang = (cell.getAttribute("data-language") || "python").toLowerCase();
+      var askId = cellId(cell);
+      if (!isStandalone && askId && (cellLang === "python" || cellLang === "py") && !cell.querySelector(".aihydro-ask")) {
+        var askBtn = document.createElement("button");
+        askBtn.type = "button";
+        askBtn.className = "aihydro-ask";
+        askBtn.textContent = "Ask AI-Hydro";
+        askBtn.setAttribute("aria-label", "Ask AI-Hydro about cell " + askId);
+        askBtn.addEventListener("click", function(e) {
+          e.stopPropagation();
+          postToParent(artifactPayload({ type: "artifact/askCell", cellId: askId }));
+        });
+        var explainBtn = document.createElement("button");
+        explainBtn.type = "button";
+        explainBtn.className = "aihydro-explain-error";
+        explainBtn.textContent = "Explain this error";
+        explainBtn.setAttribute("aria-label", "Explain the error in cell " + askId);
+        explainBtn.hidden = cell.getAttribute("data-aihydro-cell-status") !== "error";
+        explainBtn.addEventListener("click", function(e) {
+          e.stopPropagation();
+          postToParent(artifactPayload({ type: "artifact/explainCell", cellId: askId }));
+        });
+        var askHeader = cell.querySelector(".aihydro-cell-header, .cell-header");
+        var askBefore = cell.querySelector(".aihydro-run, .aihydro-standalone-pill");
+        if (askHeader && askBefore) {
+          askHeader.insertBefore(explainBtn, askBefore);
+          askHeader.insertBefore(askBtn, explainBtn);
+        } else if (askHeader) {
+          askHeader.appendChild(askBtn);
+          askHeader.appendChild(explainBtn);
+        }
+      }
+
       // ── Output copy button ──────────────────────────────────────────
       var outputEl = cell.querySelector(".aihydro-output");
       ensureStatusNode(cell);
@@ -1334,6 +1380,7 @@ ${SCENE3D_FALLBACK_JS}
         }
         output.dataset.aihydroAwaiting = "";
         cell.setAttribute("data-aihydro-cell-status", failed ? "error" : "done");
+        syncExplainButton(cell);
         setRunButtonBusy(cell, false);
         renderOutputs(output, msg);
       });

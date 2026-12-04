@@ -14,6 +14,7 @@ import {
 	SetArtifactExecutionAllowanceRequest,
 	SetArtifactKernelProfileRequest,
 } from "@shared/proto/cline/html_preview"
+import { isStudioId } from "@shared/studio/studioRef"
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PLATFORM_CONFIG } from "@/config/platform.config"
 import { type AiHydroModuleManifest, useHtmlPreviewContext } from "@/context/HtmlPreviewContext"
@@ -24,6 +25,7 @@ import { AIHYDRO_BRIDGE_LEAFLET_SCRIPT } from "@/integrations/aihydro-bridge/lea
 import { FileServiceClient, HtmlPreviewServiceClient, UiServiceClient } from "@/services/grpc-client"
 import { AgentHandoffPrompt } from "./AgentHandoffPrompt"
 import { ArtifactTrustBar } from "./ArtifactTrustBar"
+import { AskCellPrompt } from "./AskCellPrompt"
 import {
 	AIHYDRO_DESIGN_SYSTEM_FONTS,
 	AIHYDRO_PREVIEW_STYLE,
@@ -45,7 +47,7 @@ import {
 	learningPackScopeFromItem,
 } from "./installedPackCsp"
 import { LEAFLET_NORMALIZER_SCRIPT, LEAFLET_NORMALIZER_STYLE } from "./leafletNormalizer"
-import { reportPreviewEvent, requestSaveDocument, startPreviewAgentTask } from "./previewBridge"
+import { type AskCellMode, askAboutCell, reportPreviewEvent, requestSaveDocument, startPreviewAgentTask } from "./previewBridge"
 import { buildThemeScript, THEME_MESSAGE_TYPE, THEME_REQUEST_TYPE } from "./themeSignal"
 import { resolveModuleFilePath, useCourse } from "./useCourse"
 import { useCourseProgress } from "./useCourseProgress"
@@ -526,6 +528,11 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 	const [pendingAgentPrompt, setPendingAgentPrompt] = useState<string | null>(null)
 	const [agentPromptSending, setAgentPromptSending] = useState(false)
 	const [agentHandoffNotice, setAgentHandoffNotice] = useState<string | null>(null)
+	// A cell's "Ask AI-Hydro" / "Explain this error" click waits here for the learner's own confirmation.
+	const [pendingAsk, setPendingAsk] = useState<{ cellId: string; mode: AskCellMode } | null>(null)
+	const [askSending, setAskSending] = useState(false)
+	// True while a staged prompt is open, so a page cannot swap ask/explain under the learner's cursor.
+	const askStagedRef = useRef(false)
 
 	const renderPath = useMemo<RenderPath>(
 		() => pickRenderPath(item),
@@ -1062,6 +1069,21 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 				)
 			}
 
+			// A cell's ask control posts a cell id and nothing else. Only a plain id of a registered cell is staged,
+			// and the learner confirms in the shell's own prompt before the host is asked.
+			if (data.type === "artifact/askCell" || data.type === "artifact/explainCell") {
+				const askedId = data.cellId
+				if (
+					!askStagedRef.current &&
+					typeof askedId === "string" &&
+					isStudioId(askedId) &&
+					registeredCellIdsRef.current.has(askedId)
+				) {
+					askStagedRef.current = true
+					setPendingAsk({ cellId: askedId, mode: data.type === "artifact/explainCell" ? "explain" : "ask" })
+				}
+				return
+			}
 			if (data.type === "artifact/cellRegistry") {
 				registeredCellIdsRef.current = new Set(data.cellIds ?? [])
 				setPythonCellCount(data.pythonCount ?? 0)
@@ -1241,6 +1263,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 	// Staged prompts and notices belong to one document; drop them on switch/revoke.
 	useEffect(() => {
 		setPendingAgentPrompt(null)
+		setPendingAsk(null)
 		setAgentHandoffNotice(null)
 	}, [item?.id, canExecute])
 
@@ -1268,6 +1291,29 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 			console.error("[HtmlPreviewView] Failed to open the Learning Pack install flow:", err)
 		}
 	}, [])
+
+	useEffect(() => {
+		askStagedRef.current = pendingAsk !== null
+	}, [pendingAsk])
+
+	const handleConfirmAsk = useCallback(async () => {
+		if (!item?.id || !pendingAsk || !canExecute) return
+		const ask = pendingAsk
+		setAskSending(true)
+		try {
+			const result = await askAboutCell(item.id, ask.cellId, ask.mode)
+			setAgentHandoffNotice(
+				result.ok
+					? result.addedToChat
+						? "Added to the chat box. Read it and press send."
+						: "Started a chat about this cell."
+					: result.error || "The agent could not be reached.",
+			)
+		} finally {
+			setPendingAsk(null)
+			setAskSending(false)
+		}
+	}, [canExecute, item?.id, pendingAsk])
 
 	const handleSendAgentPrompt = useCallback(async () => {
 		if (!item?.id || !pendingAgentPrompt || !canExecute) return
@@ -1591,6 +1637,15 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 					onSend={() => void handleSendAgentPrompt()}
 					prompt={pendingAgentPrompt}
 					sending={agentPromptSending}
+				/>
+			)}
+			{pendingAsk !== null && canExecute && (
+				<AskCellPrompt
+					cellId={pendingAsk.cellId}
+					mode={pendingAsk.mode}
+					onDismiss={() => setPendingAsk(null)}
+					onSend={() => void handleConfirmAsk()}
+					sending={askSending}
 				/>
 			)}
 			{agentHandoffNotice && (

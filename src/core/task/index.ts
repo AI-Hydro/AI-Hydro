@@ -23,6 +23,12 @@ import {
 import { getInstalledSkillsInstructions } from "@core/context/instructions/user-instructions/skills"
 import { clearPending, markPending } from "@core/controller/ui/pendingAskBadge"
 import { sendPartialMessageEvent } from "@core/controller/ui/subscribeToPartialMessage"
+import {
+	captureStudioRefs,
+	isStudioLaunched,
+	seedStudioRefs,
+	studioContextForEnvironmentDetails,
+} from "@core/htmlPreview/StudioContextForTask"
 import { AiHydroIgnoreController } from "@core/ignore/AiHydroIgnoreController"
 import { isMapLaunched, mapContextForEnvironmentDetails } from "@core/map/MapContextForTask"
 import { parseMentions } from "@core/mentions"
@@ -74,6 +80,7 @@ import {
 import { HistoryItem, type HistoryOrigin } from "@shared/HistoryItem"
 import { DEFAULT_LANGUAGE_SETTINGS, getLanguageKey, LanguageDisplay } from "@shared/Languages"
 import { convertAiHydroMessageToProto } from "@shared/proto-conversions/aihydro-message"
+import type { StudioRef } from "@shared/studio/studioRef"
 import { AiHydroDefaultTool } from "@shared/tools"
 import { AiHydroAskResponse } from "@shared/WebviewMessage"
 import { getModelCapabilityTier, recommendedMaxMistakes, supportsAutoCondense } from "@utils/model-capabilities"
@@ -148,6 +155,8 @@ type TaskParams = {
 	taskLockAcquired: boolean
 	/** The chat id, minted by the controller so the chat can be bound to its study before the task starts. */
 	ulid?: string
+	/** Which refs the first task text may yield: only the learner's typed message, or a ref the host validated. */
+	studioCapture?: { userTyped: boolean; studioRef?: StudioRef }
 	/** Creation-time facts for a new chat (written once to its history item). */
 	launch?: { origin: HistoryOrigin; userQuestion?: string }
 }
@@ -165,6 +174,8 @@ export class Task {
 	private cwd: string
 	/** The chat was started from the map (new launch or resumed history item); its map context is its own. */
 	private launchedFromMap: boolean
+	private launchedFromStudio: boolean
+	private studioCapture: { userTyped: boolean; studioRef?: StudioRef }
 	private taskInitializationStartTime: number
 
 	taskState: TaskState
@@ -304,6 +315,8 @@ export class Task {
 		this.diffViewProvider = HostProvider.get().createDiffViewProvider()
 		this.cwd = cwd
 		this.launchedFromMap = isMapLaunched(params.launch, historyItem)
+		this.launchedFromStudio = isStudioLaunched(params.launch, historyItem)
+		this.studioCapture = params.studioCapture ?? { userTyped: false }
 		this.stateManager = stateManager
 		this.workspaceManager = workspaceManager
 
@@ -710,6 +723,8 @@ export class Task {
 			throw new Error("AI-Hydro instance aborted")
 		}
 		if (type === "user_feedback") {
+			// The learner's own text: the one place (with the task text) a [studio-ref] is taken from.
+			captureStudioRefs(this.taskState, text)
 			// Real user feedback starts a new completion cycle: the audit revision counter does not carry over.
 			resetGateCycle(this.taskState.answerAuditGate)
 			this.taskState.followUpAnswerInFlight = false
@@ -915,6 +930,8 @@ export class Task {
 		await this.postStateToWebview()
 
 		await this.say("text", task, images, files)
+		// Only the learner's typed message is parsed. A README, a selection or a host-built prompt is not.
+		seedStudioRefs(this.taskState, task, this.studioCapture)
 
 		this.taskState.isInitialized = true
 
@@ -2560,6 +2577,7 @@ export class Task {
 				aihydrorulesError = false
 				// The summary replaces earlier turns, so the model no longer holds the last map block.
 				this.taskState.lastInjectedMapContext = undefined
+				this.taskState.lastInjectedStudioContext = undefined
 				this.taskState.lastAutoCompactTriggerIndex = previousApiReqIndex
 			} else {
 				;[parsedUserContent, environmentDetails, aihydrorulesError] = await this.loadContext(
@@ -3488,6 +3506,15 @@ export class Task {
 
 		// Map context (X0-8 stop-gap): only for a map that belongs to this chat, and only when it changed since the last send.
 		details += mapContextForEnvironmentDetails(this.controller, this.taskState, this.cwd, this.launchedFromMap, userContent)
+
+		// Studio lesson context: a cell's recorded code, error and output, only for a chat started from a lesson (or one that
+		// names a cell), only when the user has not turned it off, and only when it changed since the last send.
+		details += studioContextForEnvironmentDetails(
+			this.controller,
+			this.taskState,
+			this.launchedFromStudio,
+			vscode.workspace.getConfiguration("aihydro.studio").get<boolean>("agentContext", true),
+		)
 
 		return `<environment_details>\n${details.trim()}\n</environment_details>`
 	}

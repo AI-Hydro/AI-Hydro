@@ -267,3 +267,134 @@ describe("PreviewSessionService archive-on-remove", () => {
 		expect(await service.listArchives("never-used")).to.deep.equal([])
 	})
 })
+
+describe("PreviewSessionService records the executed code (Studio ask, A2)", () => {
+	beforeEach(() => {
+		sinon.stub(PreviewSessionService as any, "purgeDiskState").resolves()
+		sinon.stub(PreviewSessionService.prototype as any, "mirrorEventToDisk").resolves()
+		sinon.stub(PreviewSessionService.prototype as any, "mirrorSnapshotToDisk").resolves()
+	})
+	afterEach(() => sinon.restore())
+
+	const cellOf = (service: PreviewSessionService, id = "c1") => service.getSnapshot("m1")?.cells.find((c) => c.cellId === id)
+	const started = (service: PreviewSessionService, source: string, code: string) =>
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.run.started",
+			source,
+			payloadJson: JSON.stringify({ cellId: "c1", code }),
+		})
+
+	it("a kernel cell.run.started sets source to exactly the code that ran", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", "x = 1\nprint(x)")
+		expect(cellOf(service)?.source).to.equal("x = 1\nprint(x)")
+		expect(cellOf(service)?.lastStatus).to.equal("running")
+	})
+
+	it("a relayed run.started, whatever source it claims, cannot set or change source", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", "real = 1")
+		for (const claimed of ["user", "bridge", "untrusted-document", "system"]) {
+			started(service, claimed, "forged = 2")
+			expect(cellOf(service)?.source).to.equal("real = 1")
+		}
+		// a relay that arrives first cannot plant code either
+		const fresh = new PreviewSessionService()
+		started(fresh, "user", "forged = 2")
+		expect(cellOf(fresh)?.source).to.equal(undefined)
+	})
+
+	it("a relayed registry entry cannot overwrite source, traceback or output", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", "real = 1")
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: JSON.stringify({ message: "boom", traceback: "real traceback", stdout: "real out" }),
+		})
+		service.appendEvent({
+			moduleId: "m1",
+			kind: "cell.registry",
+			source: "bridge",
+			payloadJson: JSON.stringify({
+				cells: [
+					{ cellId: "c1", language: "python", source: "x", lastTraceback: "x", lastOutputTail: "x", lastError: "x" },
+				],
+			}),
+		})
+		const cell = cellOf(service)
+		expect(cell?.source).to.equal("real = 1")
+		expect(cell?.lastTraceback).to.equal("real traceback")
+		expect(cell?.lastOutputTail).to.equal("real out")
+		expect(cell?.lastError).to.equal("boom")
+	})
+
+	it("caps the code at 8 kB and the traceback at a 4 kB tail", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", `${"a".repeat(8 * 1024)}TAIL`)
+		expect(cellOf(service)?.source?.length).to.equal(8 * 1024)
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: JSON.stringify({ message: "m", traceback: `HEAD${"b".repeat(4 * 1024)}END` }),
+		})
+		const tb = cellOf(service)?.lastTraceback ?? ""
+		expect(tb.length).to.equal(4 * 1024)
+		expect(tb.endsWith("END")).to.equal(true)
+		expect(tb.includes("HEAD")).to.equal(false)
+	})
+
+	it("a forged cell.error from the document writes no traceback or output", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", "real = 1")
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "bridge",
+			payloadJson: JSON.stringify({ message: "forged", traceback: "forged", stdout: "forged" }),
+		})
+		expect(cellOf(service)?.lastTraceback).to.equal(undefined)
+		expect(cellOf(service)?.lastOutputTail).to.equal(undefined)
+	})
+
+	it("a new kernel run clears the last run's error, traceback and output", () => {
+		const service = new PreviewSessionService()
+		started(service, "kernel", "bad")
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: JSON.stringify({ message: "boom", traceback: "tb", stderr: "err" }),
+		})
+		started(service, "kernel", "good")
+		expect(cellOf(service)).to.include({ source: "good", lastStatus: "running" })
+		expect(cellOf(service)?.lastError).to.equal(undefined)
+		expect(cellOf(service)?.lastTraceback).to.equal(undefined)
+		expect(cellOf(service)?.lastOutputTail).to.equal(undefined)
+	})
+
+	it("the host relay records a document's claimed kernel source as bridge, so its code is never recorded", () => {
+		const service = new PreviewSessionService()
+		const lookup = { fsPath: () => "/x.html", metadata: () => undefined, canExecute: () => true }
+		const decision = decidePreviewEvent(
+			{
+				artifactId: "m1",
+				kind: "cell.run.started",
+				payloadJson: JSON.stringify({ cellId: "c1", code: "forged = 1" }),
+				source: "kernel",
+			},
+			lookup,
+			new Map(),
+		)
+		service.appendEvent(decision!.event)
+		expect(cellOf(service)?.source).to.equal(undefined)
+	})
+})

@@ -3,6 +3,7 @@ import { ArtifactCodeLanguage, type RunArtifactCodeRequest, RunArtifactCodeRespo
 import { executionDenialMessage } from "@/services/artifact-preview/artifactTrust"
 import { mapRunResultToOutputs } from "@/services/artifact-preview/mapRunResultToOutputs"
 import { executeWorkspacePython } from "@/services/artifact-preview/workspacePythonExecution"
+import { head, MAX_RECORDED_CODE_CHARS, MAX_RECORDED_TRACEBACK_CHARS, tail } from "@/services/htmlPreview/cellRecord"
 import type { Controller } from ".."
 import { ensurePythonExecutionAllowed } from "./ensurePythonExecutionAllowed"
 import { marketplaceRunGate } from "./marketplaceConsent"
@@ -108,6 +109,8 @@ export async function runArtifactCode(controller: Controller, request: RunArtifa
 	emitPreviewEvent(controller, "cell.run.started", moduleId, cellId || undefined, {
 		cellId: cellId || undefined,
 		moduleId,
+		// The code the kernel runs, capped. The session records it as the cell's `source`.
+		code: head(code, MAX_RECORDED_CODE_CHARS),
 	})
 
 	try {
@@ -138,6 +141,7 @@ export async function runArtifactCode(controller: Controller, request: RunArtifa
 				moduleId,
 				status: result.status,
 				message: result.error ?? result.stderr ?? "Unknown kernel error",
+				traceback: tail(result.error ?? result.stderr ?? "", MAX_RECORDED_TRACEBACK_CHARS),
 				stdout: result.stdout,
 				stderr: result.stderr,
 			})

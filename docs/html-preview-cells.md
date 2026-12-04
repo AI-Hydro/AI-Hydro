@@ -78,6 +78,10 @@ To keep that first run fast, the kernel pre-imports numpy and matplotlib in the
 background (`warm` op) as soon as a session is established — authors don't need to
 do anything.
 
+## Ask AI-Hydro about a cell
+
+In a document that may run code, each Python cell gets an **Ask AI-Hydro** button in its header, and **Explain this error** appears while its last run has failed. Both post the cell id only (`artifact/askCell`, `artifact/explainCell`); authors do not write them. Give each cell a stable `data-aihydro-cell-id`, because it is the only thing the agent is told. Implemented, not yet evaluated.
+
 ## Video-render cells (Manim)
 
 A cell that renders a cinematic animation instead of a figure is marked with

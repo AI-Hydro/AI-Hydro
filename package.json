@@ -645,6 +645,12 @@
 					"scope": "window",
 					"description": "Open the AI-Hydro Map beside the chat the first time the AI-Hydro sidebar is shown in a window. It opens once per window and never takes focus from the chat; if you close it, it stays closed until the window is reloaded. Turn off to open the map only from the Map button or the command."
 				},
+				"aihydro.studio.agentContext": {
+					"type": "boolean",
+					"default": true,
+					"scope": "machine",
+					"description": "For a chat started from an AI-Hydro Studio lesson, or one that names a lesson cell, add the cell's recorded code, error and output to what the agent sees (ids only, no lesson text). Turn off to send nothing from the lesson automatically. Machine scope: a repository's workspace settings cannot change it."
+				},
 				"aihydro.htmlPreview.pythonExecution": {
 					"type": "string",
 					"enum": [
