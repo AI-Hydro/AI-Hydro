@@ -498,8 +498,8 @@ export const HtmlPreviewPanel: React.FC = () => {
 										color: "var(--vscode-descriptionForeground, #888)",
 										lineHeight: 1.4,
 									}}>
-									Browse the AI-Hydro catalogue. Catalogue modules are unsigned; each entry shows its declared
-									licence.
+									Browse the AI-Hydro catalogue. Catalogue lessons are checked against the Modules index and
+									stay read-only until you allow code. Each entry shows its declared licence.
 								</div>
 							</div>
 						</AccordionSection>
