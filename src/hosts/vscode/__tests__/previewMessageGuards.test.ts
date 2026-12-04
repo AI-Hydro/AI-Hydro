@@ -56,10 +56,43 @@ describe("decidePreviewEvent", () => {
 		)
 	})
 
-	it("records a document's claim to a host-owned source as bridge, even for an allowed document", () => {
+	it("records a claim to a host-owned source as bridge, even for an allowed document", () => {
 		for (const claimed of ["kernel", "host", "agent"]) {
 			const d = decidePreviewEvent(ev({ source: claimed, kind: "cell.error" }), lookup({ allowed: ["file_a"] }), new Map())
 			expect(d?.event.source, claimed).to.equal("bridge")
+		}
+	})
+
+	it("normalises look-alike spellings before the allowlist, so they cannot read as kernel", () => {
+		const variants = [
+			"Kernel",
+			"KERNEL",
+			" kernel",
+			"kernel ",
+			"ker\u200bnel",
+			"\u200bkernel",
+			"kernel\u2060",
+			"\uFF4Bernel",
+			"k\u00ADernel",
+			"ho\u200dst",
+		]
+		for (const claimed of variants) {
+			const d = decidePreviewEvent(ev({ source: claimed }), lookup({ allowed: ["file_a"] }), new Map())
+			expect(d?.event.source, JSON.stringify(claimed)).to.equal("bridge")
+		}
+	})
+
+	it("passes only the sources the webview really sends, in canonical spelling", () => {
+		for (const [claimed, expected] of [
+			["user", "user"],
+			["system", "system"],
+			["bridge", "bridge"],
+			[" User ", "user"],
+			["made-up", "bridge"],
+			[undefined, "user"],
+		] as const) {
+			const d = decidePreviewEvent(ev({ source: claimed }), lookup({ allowed: ["file_a"] }), new Map())
+			expect(d?.event.source, String(claimed)).to.equal(expected)
 		}
 	})
 
