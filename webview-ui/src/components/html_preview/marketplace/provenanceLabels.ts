@@ -1,10 +1,10 @@
 /**
- * Honest provenance labels for catalogue entries. The catalogue index carries
- * no signature or content hash, so every entry is an unsigned catalogue item,
+ * Honest provenance labels for catalogue entries. The catalogue index
+ * lists a SHA-256 per file (checked at install; no hash or a mismatch means read-only),
  * and a licence is shown only when the entry declared one.
  */
-export const UNSIGNED_CATALOGUE_LABEL = "Unsigned catalogue module"
-export const UNSIGNED_CATALOGUE_COURSE_LABEL = "Unsigned catalogue course"
+export const CATALOGUE_LABEL = "Catalogue lesson"
+export const CATALOGUE_COURSE_LABEL = "Catalogue course"
 export const LICENSE_NOT_DECLARED_LABEL = "License not declared"
 
 export function licenseLabel(license?: string | null): string {
@@ -14,5 +14,5 @@ export function licenseLabel(license?: string | null): string {
 
 /** One combined provenance line: license plus integrity/signing state. */
 export function provenanceLine(license?: string | null, kind: "module" | "course" = "module"): string {
-	return `${licenseLabel(license)} · ${kind === "course" ? UNSIGNED_CATALOGUE_COURSE_LABEL : UNSIGNED_CATALOGUE_LABEL}`
+	return `${licenseLabel(license)} · ${kind === "course" ? CATALOGUE_COURSE_LABEL : CATALOGUE_LABEL}`
 }
