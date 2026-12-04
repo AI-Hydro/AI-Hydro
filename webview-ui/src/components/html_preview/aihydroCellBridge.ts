@@ -464,6 +464,10 @@ ${buildThemeTokenCss()}
   content: "(no output yet)";
   color: var(--aihydro-text-muted); font-style: italic;
 }
+.aihydro-sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .aihydro-stderr { color: var(--hy-err); }
 .aihydro-stdout { color: var(--aihydro-text-accent); }
 .aihydro-error  { color: var(--hy-err); }
@@ -934,14 +938,50 @@ ${SCENE3D_FALLBACK_JS}
     return lines.join("\\n\\n");
   }
 
+  // The output container is a polite live region so a screen-reader user hears that a run
+  // started, finished or failed. Set it up front (wireCells) and again before each write.
+  function ensureLiveRegion(output) {
+    if (!output) return;
+    if (output.getAttribute("role") !== "status") output.setAttribute("role", "status");
+    if (output.getAttribute("aria-live") !== "polite") output.setAttribute("aria-live", "polite");
+  }
+
+  function cellOf(el) {
+    return el && el.closest ? el.closest(".aihydro-cell") : null;
+  }
+
+  function cellLabel(cell) {
+    var id = cell ? cellId(cell) : "";
+    return id ? "Cell " + id : "Cell";
+  }
+
+  // Alt text for a kernel figure: the author's data-aihydro-alt on the cell, else a plain
+  // label naming the cell. The kernel result carries image bytes only (no figure title), so
+  // there is no title to fall back on.
+  function figureAlt(cell) {
+    var authored = cell && cell.getAttribute("data-aihydro-alt");
+    if (authored && authored.trim()) return authored.trim().slice(0, 250);
+    var id = cell ? cellId(cell) : "";
+    return id ? "Figure from cell " + id : "Figure";
+  }
+
   function renderOutputs(container, msg) {
     if (!container) return;
+    ensureLiveRegion(container);
     var wrap = container.parentElement && container.parentElement.querySelector(".aihydro-output-images");
     if (wrap) wrap.remove();
     container.innerHTML = "";
     var outputs = msg.outputs || [];
+    var outcome = document.createElement("span");
+    outcome.className = "aihydro-sr-only";
+    var label = cellLabel(cellOf(container));
+    var failedRun = msg.status === "error" || !!msg.error || outputs.some(function(o) { return o.type === "error"; });
+    outcome.textContent = msg.status === "denied"
+      ? label + " was not run: Python execution was denied. "
+      : failedRun ? label + " failed with an error. " : label + " finished. ";
+    container.appendChild(outcome);
     if (outputs.length === 0) {
-      container.textContent = formatLegacy(msg);
+      container.appendChild(document.createTextNode(formatLegacy(msg)));
       if (msg.images && msg.images.length) renderImages(container, msg.images);
       appendPracticeLabel(container, msg);
       return;
@@ -1006,10 +1046,11 @@ ${SCENE3D_FALLBACK_JS}
   function renderImages(container, images) {
     var wrap = document.createElement("div");
     wrap.className = "aihydro-output-images";
+    var alt = figureAlt(cellOf(container));
     images.forEach(function(b64) {
       var img = document.createElement("img");
       img.src = "data:image/png;base64," + b64;
-      img.alt = "figure";
+      img.alt = alt;
       wrap.appendChild(img);
     });
     if (container.parentElement) container.parentElement.appendChild(wrap);
@@ -1084,6 +1125,7 @@ ${SCENE3D_FALLBACK_JS}
     cell.setAttribute("data-aihydro-cell-status", warming ? "warming" : "running");
     setRunButtonBusy(cell, true);
     if (output) {
+      ensureLiveRegion(output);
       output.textContent = isVideoCell
         ? "Rendering animation… (this can take a moment)"
         : (warming ? "Warming up the Python kernel…" : "Running Python…");
@@ -1228,6 +1270,7 @@ ${SCENE3D_FALLBACK_JS}
 
       // ── Output copy button ──────────────────────────────────────────
       var outputEl = cell.querySelector(".aihydro-output");
+      ensureLiveRegion(outputEl);
       if (outputEl && !outputEl.parentElement.classList.contains("aihydro-output-wrap")) {
         var wrap = document.createElement("div");
         wrap.className = "aihydro-output-wrap";
@@ -1239,7 +1282,9 @@ ${SCENE3D_FALLBACK_JS}
         copyOutBtn.textContent = "Copy output";
         copyOutBtn.addEventListener("click", function(e) {
           e.stopPropagation();
-          var text = (outputEl.textContent || "").trim();
+          var visible = outputEl.cloneNode(true);
+          visible.querySelectorAll(".aihydro-sr-only").forEach(function(n) { n.remove(); });
+          var text = (visible.textContent || "").trim();
           if (!text || text === "(no output yet)") return;
           navigator.clipboard.writeText(text).then(function() {
             copyOutBtn.textContent = "Copied!";

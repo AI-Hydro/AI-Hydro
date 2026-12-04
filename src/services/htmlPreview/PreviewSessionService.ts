@@ -33,6 +33,7 @@ import {
 	updateComment as commentStoreUpdate,
 	type TextAnchor,
 } from "@/services/comments/commentStore"
+import { HOST_OWNED_SOURCES, KERNEL_ERROR_SOURCES } from "./eventSources"
 
 const MAX_EVENTS = 500
 const MAX_DISK_EVENTS_PER_MODULE = 200
@@ -398,10 +399,25 @@ export class PreviewSessionService {
 			case "cell.registry": {
 				const cells = (payload as { cells?: PreviewCellRegistryEntry[] }).cells
 				if (Array.isArray(cells)) {
+					const hostOwned = HOST_OWNED_SOURCES.has(event.source)
 					for (const cell of cells) {
-						if (cell.cellId) {
+						if (cell && typeof cell.cellId === "string" && cell.cellId) {
 							const existing = session.cells.get(cell.cellId)
-							session.cells.set(cell.cellId, { ...existing, ...cell })
+							if (hostOwned) {
+								session.cells.set(cell.cellId, { ...existing, ...cell })
+							} else {
+								// A relayed registry entry names a cell and its language, nothing more.
+								// `source`, `lastError` and run status belong to the kernel path; a
+								// document must not be able to write them.
+								session.cells.set(cell.cellId, {
+									...existing,
+									cellId: cell.cellId,
+									language:
+										typeof cell.language === "string"
+											? cell.language.slice(0, 32)
+											: (existing?.language ?? "python"),
+								})
+							}
 						}
 					}
 				}
@@ -422,7 +438,8 @@ export class PreviewSessionService {
 				break
 			}
 			case "cell.error": {
-				if (event.cellId) {
+				// Only a real kernel/host failure marks the cell; a relayed one is just a log line.
+				if (event.cellId && KERNEL_ERROR_SOURCES.has(event.source)) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
 					session.cells.set(event.cellId, {
 						...cell,
@@ -487,7 +504,10 @@ export class PreviewSessionService {
 	}
 
 	private buildSnapshot(session: ModuleSession): PreviewSessionSnapshot {
-		const recentErrors = session.events.filter((e) => e.kind === "cell.error").slice(-10)
+		// Only kernel/host-sourced errors count: a document can relay a `cell.error` of its own.
+		const recentErrors = session.events
+			.filter((e) => e.kind === "cell.error" && KERNEL_ERROR_SOURCES.has(e.source))
+			.slice(-10)
 		return {
 			moduleId: session.moduleId,
 			manifest: session.manifest,

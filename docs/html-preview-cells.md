@@ -20,6 +20,10 @@ print(math.sqrt(2))</pre>
 </div>
 ```
 
+The bridge also makes each cell's output container a polite live region (`role="status"`) and announces run
+start, finish and failure. Add `data-aihydro-alt="..."` to a cell to set the alt text of its figures; otherwise
+they read "Figure from cell <id>".
+
 - `data-language`: `python` | `javascript`
 - `data-execution`: `kernel` (Python via extension) | `inline` (future)
 - Optional `data-timeout-seconds` per cell

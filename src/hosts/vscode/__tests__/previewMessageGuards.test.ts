@@ -56,6 +56,13 @@ describe("decidePreviewEvent", () => {
 		)
 	})
 
+	it("records a document's claim to a host-owned source as bridge, even for an allowed document", () => {
+		for (const claimed of ["kernel", "host", "agent"]) {
+			const d = decidePreviewEvent(ev({ source: claimed, kind: "cell.error" }), lookup({ allowed: ["file_a"] }), new Map())
+			expect(d?.event.source, claimed).to.equal("bridge")
+		}
+	})
+
 	it("never moves identity for a document that is not allowed", () => {
 		const manifest = ev({ kind: "manifest.loaded", payloadJson: JSON.stringify({ id: "dem-to-twi" }) })
 		const d = decidePreviewEvent(manifest, lookup(), new Map())
