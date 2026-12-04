@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto"
 import type { Controller } from "@core/controller"
 import { handlePreviewAgentTaskMessage } from "@core/htmlPreview/handlePreviewAgentTask"
+import { handlePreviewAskMessage } from "@core/htmlPreview/handlePreviewAsk"
 import { aihydroHome } from "@shared/aihydro/aihydroHome"
 import * as vscode from "vscode"
 import type { ArtifactRef } from "@/services/artifact-preview/ArtifactPreviewService"
@@ -342,6 +343,41 @@ export class VscodeHtmlPreviewProvider {
 						} else {
 							panel.webview.postMessage({
 								type: "aihydro-preview-agent-result",
+								token: VscodeHtmlPreviewProvider.panelToken,
+								requestId: message.requestId,
+								ok: false,
+								error: "No main webview controller available",
+							})
+						}
+						break
+					case "aihydro-preview-ask":
+						// "Ask AI-Hydro" / "Explain this error" on a cell, confirmed in the shell. The message
+						// carries ids only; the host re-checks the document and the cell and writes the prompt.
+						if (mainWebview?.controller) {
+							try {
+								await handlePreviewAskMessage(
+									mainWebview.controller,
+									message as { requestId?: string; artifactId?: string; cellId?: string; mode?: string },
+									async (response) => {
+										await panel.webview.postMessage({
+											...response,
+											token: VscodeHtmlPreviewProvider.panelToken,
+										})
+									},
+								)
+							} catch (err) {
+								console.warn("[VscodeHtmlPreviewProvider] preview-ask failed:", err)
+								panel.webview.postMessage({
+									type: "aihydro-preview-ask-result",
+									token: VscodeHtmlPreviewProvider.panelToken,
+									requestId: message.requestId,
+									ok: false,
+									error: err instanceof Error ? err.message : String(err),
+								})
+							}
+						} else {
+							panel.webview.postMessage({
+								type: "aihydro-preview-ask-result",
 								token: VscodeHtmlPreviewProvider.panelToken,
 								requestId: message.requestId,
 								ok: false,

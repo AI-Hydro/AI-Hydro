@@ -23,6 +23,7 @@ import {
 import { getInstalledSkillsInstructions } from "@core/context/instructions/user-instructions/skills"
 import { clearPending, markPending } from "@core/controller/ui/pendingAskBadge"
 import { sendPartialMessageEvent } from "@core/controller/ui/subscribeToPartialMessage"
+import { isStudioLaunched, studioContextForEnvironmentDetails } from "@core/htmlPreview/StudioContextForTask"
 import { AiHydroIgnoreController } from "@core/ignore/AiHydroIgnoreController"
 import { isMapLaunched, mapContextForEnvironmentDetails } from "@core/map/MapContextForTask"
 import { parseMentions } from "@core/mentions"
@@ -165,6 +166,7 @@ export class Task {
 	private cwd: string
 	/** The chat was started from the map (new launch or resumed history item); its map context is its own. */
 	private launchedFromMap: boolean
+	private launchedFromStudio: boolean
 	private taskInitializationStartTime: number
 
 	taskState: TaskState
@@ -304,6 +306,7 @@ export class Task {
 		this.diffViewProvider = HostProvider.get().createDiffViewProvider()
 		this.cwd = cwd
 		this.launchedFromMap = isMapLaunched(params.launch, historyItem)
+		this.launchedFromStudio = isStudioLaunched(params.launch, historyItem)
 		this.stateManager = stateManager
 		this.workspaceManager = workspaceManager
 
@@ -2560,6 +2563,7 @@ export class Task {
 				aihydrorulesError = false
 				// The summary replaces earlier turns, so the model no longer holds the last map block.
 				this.taskState.lastInjectedMapContext = undefined
+				this.taskState.lastInjectedStudioContext = undefined
 				this.taskState.lastAutoCompactTriggerIndex = previousApiReqIndex
 			} else {
 				;[parsedUserContent, environmentDetails, aihydrorulesError] = await this.loadContext(
@@ -3488,6 +3492,16 @@ export class Task {
 
 		// Map context (X0-8 stop-gap): only for a map that belongs to this chat, and only when it changed since the last send.
 		details += mapContextForEnvironmentDetails(this.controller, this.taskState, this.cwd, this.launchedFromMap, userContent)
+
+		// Studio lesson context: a cell's recorded code, error and output, only for a chat started from a lesson (or one that
+		// names a cell), only when the user has not turned it off, and only when it changed since the last send.
+		details += studioContextForEnvironmentDetails(
+			this.controller,
+			this.taskState,
+			this.launchedFromStudio,
+			vscode.workspace.getConfiguration("aihydro.studio").get<boolean>("agentContext", true),
+			userContent,
+		)
 
 		return `<environment_details>\n${details.trim()}\n</environment_details>`
 	}

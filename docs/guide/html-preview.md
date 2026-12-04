@@ -343,6 +343,21 @@ Shortcuts only fire when focus is inside the preview iframe.
 
 ---
 
+## Ask AI-Hydro about a cell
+
+Each Python cell of a document you have allowed to run has an **Ask AI-Hydro** button. A cell whose last run failed also shows **Explain this error**. This is implemented and has not been evaluated: no measurement yet says how often the agent names the right cell or line.
+
+- **What happens when you click.** Studio asks you to confirm. Nothing goes to the agent before that.
+- **Chat already open** (idle or running): a one-line question with a cell reference is added to the chat box. Nothing is sent, cleared or stopped; you read it and press send.
+- **No chat open:** a new chat starts with the question.
+- **What the agent sees.** The cell id, its status, the code that ran (at most 60 lines or 2,000 characters around the error line), the end of the traceback (1,200 characters) and the end of the output (300 characters). It does not get titles, lesson text, comments or quiz answers. The block is labelled as data, and the whole block is at most 3,800 characters. It is sent once per chat and again only when it changes.
+- **Where the code comes from.** The host records the code the kernel ran. A lesson page cannot set it.
+- **Turn it off.** Set `aihydro.studio.agentContext` to `false` to send nothing from a lesson automatically. The buttons still add the question to the chat box.
+- **Who can use it.** Only documents that may run code (see [Studio trust model](../studio-trust-model.md)). Static, unsigned and read-only marketplace documents have no button, and the host refuses the request.
+- **Limits.** The agent can still read other files with its own tools. Code, output or lesson files may contain an answer, so "not in the automatic block" is not "unreachable". Text inside the code can try to steer the agent; the fence reduces that risk and does not remove it. Lesson text reaches the agent only through a tool that is not part of this release.
+
+---
+
 ## Preview Session Bridge (for the agent)
 
 The extension mirrors live session state to `~/.aihydro/preview_session/` so the agent can observe what is open without a polling round-trip. The `aihydro-tools` MCP server exposes:

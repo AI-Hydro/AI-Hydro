@@ -1,5 +1,6 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import { AssistantMessageContent } from "@core/assistant-message"
+import type { StudioRef } from "@shared/studio/studioRef"
 import { AiHydroAskResponse } from "@shared/WebviewMessage"
 import { type AnswerAuditGateState, createGateState } from "./answerAuditGate"
 
@@ -18,6 +19,13 @@ export class TaskState {
 	/** The map-context block last sent in this task; undefined when none was sent or compaction dropped it. */
 	lastInjectedMapContext?: string
 
+	/** The Studio lesson block last sent in this task; undefined when none was sent or compaction dropped it. */
+	lastInjectedStudioContext?: string
+	/** The cell the user last named in this task (host-validated ref), so later turns keep describing it. */
+	studioFocus?: StudioRef
+	/** Per-task fence secret for the Studio block. Never sent on its own, never stored on disk. */
+	studioNonce?: string
+
 	/**
 	 * Every change to the deleted range goes through here: whatever the model was sent earlier may now be cut from
 	 * its view, so the map-context block is forgotten and the next turn sends it again.
@@ -25,6 +33,7 @@ export class TaskState {
 	setConversationHistoryDeletedRange(range: [number, number] | undefined): void {
 		this._conversationHistoryDeletedRange = range
 		this.lastInjectedMapContext = undefined
+		this.lastInjectedStudioContext = undefined
 	}
 
 	// Presentation locks

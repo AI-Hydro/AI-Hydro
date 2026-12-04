@@ -33,12 +33,14 @@ const listPythonEnvironmentsMock = vi.fn().mockResolvedValue({
 const setExecutionAllowanceMock = vi.fn().mockResolvedValue({ allowed: true })
 const openInstallLearningPackMock = vi.fn().mockResolvedValue({})
 const startPreviewAgentTaskMock = vi.fn().mockResolvedValue({ ok: true })
+const askAboutCellMock = vi.fn().mockResolvedValue({ ok: true, addedToChat: true })
 const setArtifactKernelProfileMock = vi.fn().mockResolvedValue({})
 const probePythonEnvironmentMock = vi.fn().mockResolvedValue({ stdout: '{"ok":true}', status: "ok", stderr: "", error: "" })
 
 vi.mock("../previewBridge", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../previewBridge")>()),
 	startPreviewAgentTask: (...args: unknown[]) => startPreviewAgentTaskMock(...args),
+	askAboutCell: (...args: unknown[]) => askAboutCellMock(...args),
 }))
 
 vi.mock("@/services/grpc-client", () => ({
@@ -650,5 +652,61 @@ describe("lesson theme signal", () => {
 		window.dispatchEvent(new MessageEvent("message", { data: { type: "aihydro-theme-request" } }))
 		expect(postMessage).not.toHaveBeenCalled()
 		setBodyTheme("")
+	})
+})
+
+describe("HtmlPreviewView cell ask (Studio ask about this cell)", () => {
+	const fromBridge = (type: string, extra: Record<string, unknown> = {}) => ({ source: "aihydro-artifact", type, ...extra })
+	const registered = (iframe: HTMLIFrameElement, ids = ["c1", "c2"]) =>
+		postFromIframe(iframe, fromBridge("artifact/cellRegistry", { cellIds: ids, pythonCount: ids.length }))
+
+	it("stages a prompt for a registered cell and sends nothing until the learner clicks it", async () => {
+		askAboutCellMock.mockClear()
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		registered(iframe)
+		postFromIframe(iframe, fromBridge("artifact/askCell", { cellId: "c2" }))
+		expect(await screen.findByTestId("ask-cell-prompt")).toHaveTextContent("cell c2")
+		expect(askAboutCellMock).not.toHaveBeenCalled()
+		fireEvent.click(screen.getByTestId("ask-cell-send"))
+		await vi.waitFor(() => expect(askAboutCellMock).toHaveBeenCalledWith("html_trusted", "c2", "ask"))
+		expect(await screen.findByTestId("agent-handoff-notice")).toHaveTextContent("Added to the chat box")
+	})
+
+	it("stages an explain request from the explain control", async () => {
+		askAboutCellMock.mockClear()
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		registered(iframe)
+		postFromIframe(iframe, fromBridge("artifact/explainCell", { cellId: "c1" }))
+		fireEvent.click(await screen.findByTestId("ask-cell-send"))
+		await vi.waitFor(() => expect(askAboutCellMock).toHaveBeenCalledWith("html_trusted", "c1", "explain"))
+	})
+
+	it("ignores a cell that is not registered or an id that is not a plain id", async () => {
+		askAboutCellMock.mockClear()
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		registered(iframe)
+		for (const cellId of ["nope", "c1\n[studio-ref", 7, undefined]) {
+			postFromIframe(iframe, fromBridge("artifact/askCell", { cellId }))
+		}
+		await Promise.resolve()
+		expect(screen.queryByTestId("ask-cell-prompt")).not.toBeInTheDocument()
+		expect(askAboutCellMock).not.toHaveBeenCalled()
+	})
+
+	it("gives a document that is static, untrusted or not allowed no ask at all", async () => {
+		askAboutCellMock.mockClear()
+		for (const item of [inlineItem, unsignedItem, trustedNotAllowedItem]) {
+			const { container, unmount } = render(<HtmlPreviewView item={item} />)
+			const iframe = container.querySelector("iframe") as HTMLIFrameElement
+			registered(iframe)
+			postFromIframe(iframe, fromBridge("artifact/askCell", { cellId: "c1" }))
+			await Promise.resolve()
+			expect(screen.queryByTestId("ask-cell-prompt")).not.toBeInTheDocument()
+			unmount()
+		}
+		expect(askAboutCellMock).not.toHaveBeenCalled()
 	})
 })

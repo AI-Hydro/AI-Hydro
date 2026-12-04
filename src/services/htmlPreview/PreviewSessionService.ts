@@ -33,6 +33,7 @@ import {
 	updateComment as commentStoreUpdate,
 	type TextAnchor,
 } from "@/services/comments/commentStore"
+import { head, MAX_RECORDED_CODE_CHARS, MAX_RECORDED_TRACEBACK_CHARS, outputTail, stringField, tail } from "./cellRecord"
 import { HOST_OWNED_SOURCES, KERNEL_ERROR_SOURCES } from "./eventSources"
 
 const MAX_EVENTS = 500
@@ -82,6 +83,10 @@ export interface PreviewCellRegistryEntry {
 	lastRunMs?: number
 	lastStatus?: "idle" | "running" | "ok" | "error"
 	lastError?: string
+	/** Tail of the last failure's traceback. Written only from a kernel/host event. */
+	lastTraceback?: string
+	/** Tail of the last run's stdout/stderr. Written only from a kernel/host event. */
+	lastOutputTail?: string
 }
 
 export type PreviewEventSubscriber = (event: PreviewEvent) => void
@@ -426,14 +431,26 @@ export class PreviewSessionService {
 			case "cell.run.started": {
 				if (event.cellId) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
-					session.cells.set(event.cellId, { ...cell, lastStatus: "running", lastRunMs: event.timestampMs })
+					const next: PreviewCellRegistryEntry = { ...cell, lastStatus: "running", lastRunMs: event.timestampMs }
+					// The code the kernel is about to run, and nothing else: a relayed event may carry a `code`
+					// field of its own, which is ignored. A new run clears the last run's error and output.
+					const code = KERNEL_ERROR_SOURCES.has(event.source) ? stringField(payload, "code") : undefined
+					if (code !== undefined) {
+						next.source = head(code, MAX_RECORDED_CODE_CHARS)
+						next.lastError = undefined
+						next.lastTraceback = undefined
+						next.lastOutputTail = undefined
+					}
+					session.cells.set(event.cellId, next)
 				}
 				break
 			}
 			case "cell.run.completed": {
 				if (event.cellId) {
 					const cell = session.cells.get(event.cellId) ?? { cellId: event.cellId, language: "python" }
-					session.cells.set(event.cellId, { ...cell, lastStatus: "ok" })
+					const next: PreviewCellRegistryEntry = { ...cell, lastStatus: "ok" }
+					if (KERNEL_ERROR_SOURCES.has(event.source)) next.lastOutputTail = outputTail(payload)
+					session.cells.set(event.cellId, next)
 				}
 				break
 			}
@@ -445,6 +462,10 @@ export class PreviewSessionService {
 						...cell,
 						lastStatus: "error",
 						lastError: typeof payload.message === "string" ? payload.message : undefined,
+						lastTraceback: stringField(payload, "traceback")
+							? tail(stringField(payload, "traceback") as string, MAX_RECORDED_TRACEBACK_CHARS)
+							: undefined,
+						lastOutputTail: outputTail(payload),
 					})
 				}
 				break

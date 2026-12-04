@@ -2542,6 +2542,11 @@ export class Controller {
 		this._moduleIdResolver = resolver
 	}
 
+	/** The preview tab in front, if any. Read-only: the shell decides which one is active. */
+	getActiveHtmlPreviewId(): string | null {
+		return this.htmlPreviewActiveId
+	}
+
 	resolvePreviewModuleId(id: string): string {
 		return this._moduleIdResolver?.(id) ?? id
 	}
