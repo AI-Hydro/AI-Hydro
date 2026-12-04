@@ -696,6 +696,22 @@ describe("HtmlPreviewView cell ask (Studio ask about this cell)", () => {
 		expect(askAboutCellMock).not.toHaveBeenCalled()
 	})
 
+	it("while a prompt is open, a later ask or explain from the page cannot replace it", async () => {
+		askAboutCellMock.mockClear()
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		registered(iframe)
+		postFromIframe(iframe, fromBridge("artifact/askCell", { cellId: "c1" }))
+		expect(await screen.findByTestId("ask-cell-prompt")).toHaveTextContent("Ask AI-Hydro about cell c1")
+		postFromIframe(iframe, fromBridge("artifact/explainCell", { cellId: "c2" }))
+		postFromIframe(iframe, fromBridge("artifact/askCell", { cellId: "c2" }))
+		await Promise.resolve()
+		expect(screen.getByTestId("ask-cell-prompt")).toHaveTextContent("Ask AI-Hydro about cell c1")
+		fireEvent.click(screen.getByTestId("ask-cell-send"))
+		await vi.waitFor(() => expect(askAboutCellMock).toHaveBeenCalledWith("html_trusted", "c1", "ask"))
+		expect(askAboutCellMock).toHaveBeenCalledTimes(1)
+	})
+
 	it("gives a document that is static, untrusted or not allowed no ask at all", async () => {
 		askAboutCellMock.mockClear()
 		for (const item of [inlineItem, unsignedItem, trustedNotAllowedItem]) {

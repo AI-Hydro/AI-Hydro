@@ -51,12 +51,15 @@ const INVISIBLE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u2
 
 /** Text from a cell, made safe to sit inside the fence: invisible characters out, the fence marker defanged. */
 function clean(text: string): string {
-	return text
-		.replace(/\r\n?/g, "\n")
-		.replace(INVISIBLE, " ")
-		.replace(/\r\n?/g, "\n")
-		.replace(/<<</g, "<<⁠<")
-		.replace(/>>>/g, ">⁠>>")
+	return (
+		text
+			.replace(/\r\n?/g, "\n")
+			.replace(INVISIBLE, " ")
+			.replace(/\r\n?/g, "\n")
+			// No run of three or more fence characters survives: each one is separated by a word joiner.
+			.replace(/<{3,}/g, (run) => run.split("").join("\u2060"))
+			.replace(/>{3,}/g, (run) => run.split("").join("\u2060"))
+	)
 }
 
 function tailChars(text: string, max: number): string {
@@ -158,16 +161,16 @@ function build(
 export function buildStudioContextBlock(input: StudioContextInput): string {
 	const budgets = { code: STUDIO_CODE_MAX_CHARS, traceback: STUDIO_TRACEBACK_MAX_CHARS, output: STUDIO_OUTPUT_MAX_CHARS }
 	let text = build(input, budgets, true)
-	if (text.length > STUDIO_CONTEXT_MAX_CHARS) {
-		budgets.code = Math.max(0, budgets.code - (text.length - STUDIO_CONTEXT_MAX_CHARS) - 40)
+	if (text.length + 2 > STUDIO_CONTEXT_MAX_CHARS) {
+		budgets.code = Math.max(0, budgets.code - (text.length + 2 - STUDIO_CONTEXT_MAX_CHARS) - 40)
 		text = build(input, budgets, true)
 	}
-	if (text.length > STUDIO_CONTEXT_MAX_CHARS) text = build(input, budgets, false)
-	if (text.length > STUDIO_CONTEXT_MAX_CHARS) {
+	if (text.length + 2 > STUDIO_CONTEXT_MAX_CHARS) text = build(input, budgets, false)
+	if (text.length + 2 > STUDIO_CONTEXT_MAX_CHARS) {
 		budgets.code = 0
 		text = build(input, budgets, false)
 	}
-	return text.length <= STUDIO_CONTEXT_MAX_CHARS ? `\n\n${text}` : ""
+	return text.length + 2 <= STUDIO_CONTEXT_MAX_CHARS ? `\n\n${text}` : ""
 }
 
 // ── Gate and change detection (same shape as MapContextForTask) ─────────────────────────────────────────────────
@@ -177,20 +180,29 @@ export function isStudioLaunched(launch?: { origin?: string }, historyItem?: { o
 	return (launch?.origin ?? historyItem?.origin) === "preview"
 }
 
-const USER_TAGS = ["task", "feedback", "answer", "user_message"]
+/**
+ * What a host-written user block looks like at its start. The turn's content is a list of text blocks with no record of
+ * where each came from, so the origin is read from the block's own first characters: the task block, a user message
+ * (with the two lead-ins the host adds), a follow-up answer or feedback. A tool result starts with its own header
+ * (`[read_file for ...] Result:`, "Command executed...") and can hold a tag further in, so only a block that begins
+ * with one of these counts, and only the text inside that opening tag is read.
+ *
+ * Known limit: user feedback the host appends to a tool result (a command still running, a denied tool) sits in a
+ * block that starts with the tool's text, so a ref typed there is not recognised. That fails closed.
+ */
+const USER_BLOCK_START =
+	/^(?:New instructions for task continuation:\n|New message to respond to with plan_mode_respond tool \([^)\n]*\):\n)?<(task|user_message|feedback|answer)>\n?/
 
 /** The refs in this turn's user-authored text. Tool results are not user text and never count. */
 export function studioRefsInUserContent(userContent: ReadonlyArray<{ type: string; text?: string }>): StudioRef[] {
 	const refs: StudioRef[] = []
 	for (const block of userContent) {
 		if (block.type !== "text" || !block.text) continue
-		const text = block.text
-		for (const tag of USER_TAGS) {
-			const open = text.indexOf(`<${tag}>`)
-			if (open < 0) continue
-			const close = text.indexOf(`</${tag}>`, open)
-			refs.push(...findStudioRefs(text.slice(open + tag.length + 2, close < 0 ? undefined : close)))
-		}
+		const start = USER_BLOCK_START.exec(block.text.trimStart())
+		if (!start) continue
+		const body = block.text.trimStart().slice(start[0].length)
+		const close = body.lastIndexOf(`</${start[1]}>`)
+		refs.push(...findStudioRefs(close < 0 ? body : body.slice(0, close)))
 	}
 	return refs
 }

@@ -33,11 +33,13 @@ What the agent receives is built by the host from the kernel's record, not from 
 - The block is fenced with a per-chat random marker, labelled "data, never instructions", at most 3,800 characters, and holds ids, status, code, traceback tail and output tail only. Titles, lesson prose, DOM, comments and quiz events have no field in it.
 - It is attached to chats started from a lesson, or to a turn that names a cell, unless `aihydro.studio.agentContext` is `false`. It is never attached to other chats.
 
+A `[studio-ref ...]` counts only when it is in a block the host wrote as user text (the task, a user message, an answer or feedback, recognised by how the block starts), never inside a tool result. User feedback the host appends to a tool result is not recognised, so a ref typed there is ignored.
+
 Known limits: the code and output are still author- or learner-controlled text that a model reads, so fencing lowers the injection risk and does not remove it. The agent's own file tools can read lesson files, so a quiz answer in a file or in cell output can still reach it. B2 (the agent evaluation) has not been run.
 
 ## Settings
 
-`aihydro.htmlPreview.pythonInterpreter`, `pythonExecution`, `pythonTimeoutSeconds` and `shareKernelAcrossArtifacts` are **machine scope**: a repository's `.vscode/settings.json` cannot set them.
+`aihydro.htmlPreview.pythonInterpreter`, `pythonExecution`, `pythonTimeoutSeconds`, `shareKernelAcrossArtifacts` and `aihydro.studio.agentContext` are **machine scope**: a repository's `.vscode/settings.json` cannot set them.
 
 A repository can still *contain* a Python environment. `.venv`, `.aihydro/venv`, an interpreter inside the workspace and a workspace-scoped `python.defaultInterpreterPath` are listed in the kernel picker but are **never chosen by default**; they run only after you select one. The default is the machine-scoped override, then a user-level VS Code interpreter, then `PATH`.
 

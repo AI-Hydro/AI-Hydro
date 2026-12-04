@@ -531,6 +531,8 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 	// A cell's "Ask AI-Hydro" / "Explain this error" click waits here for the learner's own confirmation.
 	const [pendingAsk, setPendingAsk] = useState<{ cellId: string; mode: AskCellMode } | null>(null)
 	const [askSending, setAskSending] = useState(false)
+	// True while a staged prompt is open, so a page cannot swap ask/explain under the learner's cursor.
+	const askStagedRef = useRef(false)
 
 	const renderPath = useMemo<RenderPath>(
 		() => pickRenderPath(item),
@@ -1071,7 +1073,13 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 			// and the learner confirms in the shell's own prompt before the host is asked.
 			if (data.type === "artifact/askCell" || data.type === "artifact/explainCell") {
 				const askedId = data.cellId
-				if (typeof askedId === "string" && isStudioId(askedId) && registeredCellIdsRef.current.has(askedId)) {
+				if (
+					!askStagedRef.current &&
+					typeof askedId === "string" &&
+					isStudioId(askedId) &&
+					registeredCellIdsRef.current.has(askedId)
+				) {
+					askStagedRef.current = true
 					setPendingAsk({ cellId: askedId, mode: data.type === "artifact/explainCell" ? "explain" : "ask" })
 				}
 				return
@@ -1283,6 +1291,10 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 			console.error("[HtmlPreviewView] Failed to open the Learning Pack install flow:", err)
 		}
 	}, [])
+
+	useEffect(() => {
+		askStagedRef.current = pendingAsk !== null
+	}, [pendingAsk])
 
 	const handleConfirmAsk = useCallback(async () => {
 		if (!item?.id || !pendingAsk || !canExecute) return
