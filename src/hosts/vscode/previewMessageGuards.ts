@@ -1,4 +1,5 @@
 import * as path from "node:path"
+import { relayableSource } from "../../services/htmlPreview/eventSources"
 
 /**
  * Validation for messages the preview shell relays to the extension host. The shell
@@ -87,7 +88,9 @@ export function decidePreviewEvent(
 			kind,
 			payloadJson: JSON.stringify(parsed),
 			timestampMs: Number(message.timestampMs) || Date.now(),
-			source: trusted ? String(message.source ?? "user").slice(0, 32) : "untrusted-document",
+			// `kernel`, `host` and `agent` are stamped only by the host itself; a document's claim to
+			// one of them is recorded as `bridge` so it cannot pass as a real execution event.
+			source: trusted ? relayableSource(String(message.source ?? "user").slice(0, 32)) : "untrusted-document",
 		},
 	}
 }
