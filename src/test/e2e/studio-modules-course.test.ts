@@ -1,7 +1,7 @@
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { expect, type Frame, type Page, test } from "@playwright/test"
+import { expect, type Frame, type Page } from "@playwright/test"
 import { E2ETestHelper, e2e, writeUserSettings } from "./utils/helpers"
 import { type LifecycleSession, lifecycleFixture } from "./utils/lifecycle"
 import {
