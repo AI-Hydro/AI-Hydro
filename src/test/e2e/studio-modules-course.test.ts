@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { expect, type Frame, type Page, test } from "@playwright/test"
@@ -255,13 +255,11 @@ async function openMarketplace(page: Page): Promise<Frame> {
 }
 
 /**
- * A learner's first course install on a profile with no ~/.aihydro/modules folder fails in the product
- * (installCourse writes modules/installed.json without creating the folder: "ENOENT ... installed.json").
- * This is a product defect the spec does not fix. The spec records it as a test annotation, creates the
- * folder the way an earlier module install would have, and installs again, so the rest of the path is
- * still covered. If the product is fixed, the first attempt simply succeeds and nothing is annotated.
+ * A learner's first course install on a profile with no ~/.aihydro/modules folder must succeed.
+ * It used to fail with "ENOENT ... installed.json" (installCourse wrote the registry without creating
+ * the folder; fixed in #195). The spec fails with that message if the regression returns.
  */
-async function installOrWorkAroundFreshProfile(page: Page, shell: Frame, homeDir: string): Promise<void> {
+async function installOnFreshProfile(page: Page, shell: Frame, homeDir: string): Promise<void> {
 	const failure = shell.getByRole("alert").filter({ hasText: /installed\.json/ })
 	const opened = lessonFrame(page, WATER, 20_000).then(
 		() => "opened" as const,
@@ -274,12 +272,7 @@ async function installOrWorkAroundFreshProfile(page: Page, shell: Frame, homeDir
 	const first = await Promise.race([opened, failed])
 	if (first === "failed") {
 		const message = (await failure.innerText()).replace(/\s+/g, " ").slice(0, 200)
-		test.info().annotations.push({
-			type: "product-defect",
-			description: `First install on a fresh profile failed: ${message.replace(homeDir, "<home>")}`,
-		})
-		mkdirSync(path.join(homeDir, ".aihydro", "modules"), { recursive: true })
-		await shell.getByRole("button", { name: "Install course", exact: true }).click()
+		throw new Error(`First install on a fresh profile failed (regression of #195): ${message.replace(homeDir, "<home>")}`)
 	}
 }
 
@@ -344,7 +337,7 @@ async function installCourseFromCard(page: Page, homeDir: string): Promise<Frame
 	await shell.getByRole("button", { name: /^Courses\s*\d*$/ }).click()
 	await expect(shell.getByText(`Course · ${IDS.length} modules`)).toBeVisible({ timeout: 15_000 })
 	await shell.getByRole("button", { name: "Install course", exact: true }).click()
-	await installOrWorkAroundFreshProfile(page, shell, homeDir)
+	await installOnFreshProfile(page, shell, homeDir)
 	await lessonFrame(page, WATER)
 	return currentShell(page)
 }
@@ -370,7 +363,7 @@ modulesE2E(
 		await shell.getByRole("button", { name: /^Courses\s*\d*$/ }).click()
 		await expect(shell.getByText(`Course · ${IDS.length} modules`)).toBeVisible({ timeout: 15_000 })
 		await shell.getByRole("button", { name: "Install course", exact: true }).click()
-		await installOrWorkAroundFreshProfile(page, shell, homeDir)
+		await installOnFreshProfile(page, shell, homeDir)
 		await lessonFrame(page, WATER)
 		for (const id of IDS) {
 			expect(sha256(readFileSync(installedLesson(homeDir, id))), id).toBe(readFixtureProvenance().files[modulePath(id)])

@@ -9,7 +9,9 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
-## [Unreleased]
+## [0.4.16] - 2026-12-07
+
+Studio lessons from the official Module Marketplace can run code after a SHA-256 check and one consent per course, and each runnable cell gets **Ask AI-Hydro** (and **Explain this error** when it fails), which is implemented but not yet evaluated. Also: a lesson can no longer pass its own events off as kernel results, cell run results are announced to screen readers, a first course install on a clean profile works, an installed Learning Pack reopens without reinstalling, and the Learn chrome states draft and review status honestly. Requires the Modules catalogue that lists `files[].sha256`.
 
 ### Added
 
@@ -18,7 +20,7 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 - Trust bar for marketplace content: "Read-only until you allow code." with a **Run code…** button; on a hash mismatch "This lesson changed on disk since it was installed, so its code will not run. Reinstall it from the marketplace." Learning Pack messages and verification are unchanged.
 - **Open an installed Learning Pack without reinstalling it.** After VS Code restarts, the only way back into an installed course was to run Install again and get a no-op. New command **AI-Hydro: Open Installed Course** (`aihydro.learningPacks.open`) opens the pack straight away when one is installed, shows a picker when several are, and says so and offers **Install Learning Pack** when none is. The Studio empty state has a matching **Open an installed course** button. It reuses the existing registry, the existing course-progress store and the single Studio panel, so the course reopens at the module you left off; nothing new is stored or installed. The button calls a new argument-free host action, `openInstalledLearningPack`, which takes no path or pack id.
 
-- **Release gate.** Do not announce or release marketplace execution until the Modules required-review rule (or an alternative control on what is merged) is in place, per ADR-010 Amendment 1.
+- **Release gate met.** ADR-010 Amendment 1 required a review control on what is merged into AI-Hydro/Modules before marketplace execution ships. The Modules default branch now requires one approving code-owner review, and a new push dismisses earlier approvals (ruleset `protect-main`). Repository admins can bypass it only through a pull request.
 - **Cell run results are announced to screen readers, and figures get real alt text.** Each cell has a small polite live region (`role="status"`, `aria-live="polite"`) beside its output that says in plain words when a run starts, finishes, fails or is denied ("Cell c1 failed with an error."); the output itself is not re-announced. Figure alt text comes from `data-aihydro-alt` on the cell, else "Figure from cell <id>" (it was always "figure"). The kernel result carries image bytes only, so there is no figure title to fall back on. Tests: `cellOutputA11y.test.ts`. The axe checks in the real-panel specs are not part of this change.
 
 ### Changed
@@ -48,7 +50,7 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 ### Tests
 
 - **Real-panel end-to-end for the public Modules course** (`src/test/e2e/studio-modules-course.test.ts`, `@phase1-modules`, run in `studio-vsix-e2e.yml` against the packaged VSIX and in the general e2e job in the development host). Four real lessons of AI-Hydro/Modules "Introduction to Hydrology" (byte-for-byte, pinned to a Modules commit in `src/test/fixtures/modules-course/provenance.json`) are installed through the Module Marketplace by the product's own installer, which checks every file against an index built from the served bytes. A test-only extension (`src/test/e2e/fixtures/net-redirect-extension`, loaded only when a spec sets `AIHYDRO_E2E_NET_REDIRECT`) sends the two marketplace hosts to a local server, so nothing leaves the machine. Covered: finding a lesson in the Modules tab; install read-only with "Run code..."; declining the one prompt; locked lessons and Next until prerequisites are completed; one consent for the whole course (later lessons run with no second prompt); a lesson changed on disk refuses to run (at run time and when opened) with the mismatch message; slider, live Python on CAMELS flow and baseflow cells (needs `AIHYDRO_E2E_PYTHON`); a checkpoint that gives feedback and, when complete, marks the lesson complete in course progress and the course header.
-- The spec records one product defect it does not fix: installing a course on a profile with no `~/.aihydro/modules` folder fails with `ENOENT ... installed.json` (`installCourse` writes the registry without creating the folder, unlike `installModule`). The spec annotates it, creates the folder and installs again.
+- The spec installs the first course on a profile with no `~/.aihydro/modules` folder and fails if that install reports `ENOENT ... installed.json` (the defect it first found, fixed above).
 
 ---
 
