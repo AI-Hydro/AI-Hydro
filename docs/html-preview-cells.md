@@ -104,9 +104,12 @@ class Hydrograph(Scene):
 
 On run, the kernel renders each `Scene` to a low-quality MP4 and returns it as a
 `video/mp4` output; the bridge plays it inline in a `<video controls>` element.
-Rendering requires `manim` and `ffmpeg` in the kernel env (`.aihydro/venv`); when
-they are absent the cell still succeeds and shows a "Manim is not installed" note
-rather than failing. Renders can take several seconds — the cell shows a
+Rendering requires `manim` and `ffmpeg` in the kernel env (`.aihydro/venv`). When
+`manim` is missing, a cell that starts with `from manim import *` (the usual
+pattern above) fails at that line with `ModuleNotFoundError`, like any other
+missing package, and **Explain this error** is offered. Only a cell whose own code
+runs without importing manim succeeds and shows a "Manim is not installed" note
+instead of a video. Renders can take several seconds — the cell shows a
 **Rendering animation…** message while it works.
 
 ## Interactivity primitives (`window.aihydro`)
