@@ -59,6 +59,7 @@ import type { ClaimUpdate } from "@shared/proto/cline/ledger"
 import { MapLayer } from "@shared/proto/cline/map"
 import { Settings } from "@shared/storage/state-keys"
 import { Mode } from "@shared/storage/types"
+import type { StudioRef } from "@shared/studio/studioRef"
 import { TelemetrySetting } from "@shared/TelemetrySetting"
 import { fileExistsAtPath } from "@utils/fs"
 import axios from "axios"
@@ -69,6 +70,7 @@ import type { FolderLockWithRetryResult } from "src/core/locks/types"
 import { ulid } from "ulid"
 import * as vscode from "vscode"
 import { AiHydroEnv } from "@/config"
+import { studioCaptureFor } from "@/core/htmlPreview/StudioContextForTask"
 import { resolveWorkspaceRoot } from "@/core/mcp/workspaceRoot"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
@@ -136,6 +138,13 @@ export interface ChatLaunch {
 	origin: HistoryOrigin
 	userQuestion?: string
 	studyHint?: LaunchStudyHint
+	/**
+	 * The task text is the learner's own typed message (the chat input). Only then is a `[studio-ref]` in it read.
+	 * Every other caller (a README, an editor selection, a title, a host-built prompt) leaves this unset.
+	 */
+	userTyped?: boolean
+	/** A cell ref the host validated against its own records (the preview ask). Never parsed from text. */
+	studioRef?: StudioRef
 }
 
 export class Controller {
@@ -454,6 +463,7 @@ export class Controller {
 			task,
 			images,
 			files,
+			studioCapture: studioCaptureFor(launch),
 			historyItem,
 			taskId,
 			taskLockAcquired,
@@ -2540,6 +2550,11 @@ export class Controller {
 
 	registerModuleIdResolver(resolver: (fileId: string) => string): void {
 		this._moduleIdResolver = resolver
+	}
+
+	/** The preview tab in front, if any. Read-only: the shell decides which one is active. */
+	getActiveHtmlPreviewId(): string | null {
+		return this.htmlPreviewActiveId
 	}
 
 	resolvePreviewModuleId(id: string): string {

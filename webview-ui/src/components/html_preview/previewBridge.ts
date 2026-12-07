@@ -124,3 +124,36 @@ export function startPreviewAgentTask(prompt: string, artifactId: string): Promi
 		})
 	})
 }
+
+export type AskCellMode = "ask" | "explain"
+
+/**
+ * Ask the agent about one cell. Posts ids only; the host re-checks that the document may run code and that the cell is
+ * in its registry, and writes the prompt itself. With a chat open the text only goes into its input.
+ */
+export function askAboutCell(
+	artifactId: string,
+	cellId: string,
+	mode: AskCellMode,
+): Promise<{ ok: boolean; error?: string; addedToChat?: boolean }> {
+	const requestId = newRequestId("preview-ask")
+	return new Promise((resolve) => {
+		const timeout = window.setTimeout(() => {
+			window.removeEventListener("message", onMessage)
+			resolve({ ok: false, error: "Timed out waiting for the agent" })
+		}, 60_000)
+
+		const onMessage = (event: MessageEvent) => {
+			if (!isFromHost(event)) return
+			const data = event.data
+			if (!data || data.type !== "aihydro-preview-ask-result" || data.requestId !== requestId) {
+				return
+			}
+			window.clearTimeout(timeout)
+			window.removeEventListener("message", onMessage)
+			resolve({ ok: Boolean(data.ok), error: data.error, addedToChat: Boolean(data.addedToChat) })
+		}
+		window.addEventListener("message", onMessage)
+		PLATFORM_CONFIG.postMessage({ type: "aihydro-preview-ask", requestId, artifactId, cellId, mode })
+	})
+}

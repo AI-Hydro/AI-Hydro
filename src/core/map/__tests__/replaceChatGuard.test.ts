@@ -1,7 +1,6 @@
 import { expect } from "chai"
 import { setRecordedFirstPartyLauncher } from "@shared/aihydro/firstPartyServers"
 import { afterEach, beforeEach, describe, it } from "mocha"
-import { startPreviewAgentTask } from "@/core/htmlPreview/startPreviewAgentTask"
 import { startLedgerAgentTask } from "@/core/ledger/startLedgerAgentTask"
 import { listSessionIds } from "@/integrations/aihydro-session/sessionSurfaces"
 import { CAPS_282, FakeBindingServer, LAUNCHER } from "@/integrations/aihydro-session/__tests__/fakeBindingServer"
@@ -25,11 +24,9 @@ function ctl(task: unknown) {
 	return { c, log }
 }
 
-describe("ledger and preview launchers keep a running chat unless the user confirms", () => {
-	for (const [name, start, origin] of [
-		["ledger", startLedgerAgentTask, "ledger"],
-		["preview", startPreviewAgentTask, "preview"],
-	] as const) {
+// The preview launcher no longer replaces a chat at all (it adds to the open chat's input); see startPreviewAgentTask.test.ts.
+describe("ledger launcher keeps a running chat unless the user confirms", () => {
+	for (const [name, start, origin] of [["ledger", startLedgerAgentTask, "ledger"]] as const) {
 		it(`${name}: declining touches nothing; confirming replaces and records origin '${origin}'`, async () => {
 			const no = ctl(running)
 			expect(await start(no.c, "go", { confirmReplace: async () => false, focusChat: async () => {} })).to.deep.include({
