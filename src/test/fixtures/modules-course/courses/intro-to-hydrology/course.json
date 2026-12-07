@@ -1,0 +1,85 @@
+{
+	"courseId": "intro-hydro-2026",
+	"title": "Introduction to Hydrology",
+	"authors": [
+		{
+			"name": "Mohammad Galib",
+			"github": "galib9690",
+			"affiliation": "Purdue University",
+			"profileUrl": "https://github.com/galib9690",
+			"roles": [
+				"author",
+				"maintainer"
+			]
+		}
+	],
+	"authorUrl": "https://github.com/galib9690",
+	"trustLevel": "official",
+	"citation": "Galib, M. (2026). Introduction to Hydrology — an interactive AI-Hydro course. AI-Hydro Learning Hub.",
+	"citationUrl": "https://github.com/AI-Hydro/Modules/tree/main/courses/intro-to-hydrology",
+	"topic": "Hydrology Fundamentals",
+	"version": "0.4.3",
+	"license": "CC-BY-4.0",
+	"abstract": "A hands-on, animated tour through the whole hydrologic cycle — from the first flash of water vapour rising off the ocean, through precipitation, evapotranspiration and runoff generation, to a full basin characterisation at your fingertips. Ten learning modules, each showcasing a different interactive capability of the AI-Hydro learning hub, followed by a personalised certificate of completion.",
+	"kernel": "isolated",
+	"estimatedHours": 8,
+	"isFeatured": true,
+	"tags": [
+		"hydrology",
+		"water-cycle",
+		"watershed",
+		"streamflow",
+		"baseflow",
+		"DEM",
+		"TWI",
+		"USGS",
+		"precipitation",
+		"evapotranspiration",
+		"Budyko",
+		"runoff-generation",
+		"infiltration"
+	],
+	"modules": [
+		{
+			"id": "water-cycle-in-motion",
+			"path": "../../modules/water-cycle-in-motion/module.html",
+			"title": "The Water Cycle in Motion",
+			"abstract": "Trace a water molecule through all six fluxes — evaporation, transpiration, condensation, precipitation, infiltration, runoff — via a Manim animation and an interactive timeline.",
+			"estimatedMinutes": 30,
+			"downloadUrl": "https://raw.githubusercontent.com/AI-Hydro/Modules/main/modules/water-cycle-in-motion/module.html"
+		},
+		{
+			"id": "reading-a-hydrograph",
+			"path": "../../modules/reading-a-hydrograph/module.html",
+			"title": "Reading a Hydrograph",
+			"abstract": "Anatomy of a hydrograph: baseflow, rising limb, peak, recession. Adjust sliders, compare storms, and run a live Python cell on a real CAMELS-US water year.",
+			"estimatedMinutes": 30,
+			"prerequisites": [
+				"water-cycle-in-motion"
+			],
+			"downloadUrl": "https://raw.githubusercontent.com/AI-Hydro/Modules/main/modules/reading-a-hydrograph/module.html"
+		},
+		{
+			"id": "baseflow-separation",
+			"path": "../../modules/baseflow-separation/module.html",
+			"title": "Splitting the Flow: Baseflow Separation",
+			"abstract": "Run the Lyne–Hollick digital filter, drag the alpha slider to rewrite the live Python cell in real time, and interpret the Baseflow Index.",
+			"estimatedMinutes": 40,
+			"prerequisites": [
+				"reading-a-hydrograph"
+			],
+			"downloadUrl": "https://raw.githubusercontent.com/AI-Hydro/Modules/main/modules/baseflow-separation/module.html"
+		},
+		{
+			"id": "real-streamflow-data",
+			"path": "../../modules/real-streamflow-data/module.html",
+			"title": "Catching the Flow: Real Streamflow Data",
+			"abstract": "Load a bundled CAMELS-US snapshot of real USGS daily flow for a CONUS gauge, plot the annual regime, spot flood days and rank annual maxima.",
+			"estimatedMinutes": 45,
+			"prerequisites": [
+				"reading-a-hydrograph"
+			],
+			"downloadUrl": "https://raw.githubusercontent.com/AI-Hydro/Modules/main/modules/real-streamflow-data/module.html"
+		}
+	]
+}

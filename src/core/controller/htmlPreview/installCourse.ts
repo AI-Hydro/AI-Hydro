@@ -153,6 +153,8 @@ export async function installCourse(controller: Controller, request: InstallCour
 
 		// 4. Persist the (path-normalized) course.json so the runtime resolves paths.
 		await fs.writeFile(path.join(courseDir, "course.json"), JSON.stringify(manifest, null, 2), "utf-8")
+		// A clean profile has no ~/.aihydro/modules yet (installModule creates it; a first course install must too).
+		await fs.mkdir(path.dirname(registryPath), { recursive: true })
 		await fs.writeFile(registryPath, JSON.stringify(registry, null, 2))
 
 		// Record the course-level install (version + per-module versions) so the
