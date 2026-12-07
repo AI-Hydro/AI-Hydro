@@ -1,0 +1,12 @@
+{
+	"name": "aihydro-e2e-net-redirect",
+	"displayName": "AI-Hydro E2E network redirect (test only)",
+	"description": "Test helper loaded only when AIHYDRO_E2E_NET_REDIRECT is set. Sends the listed https hosts to a local server in the test process, so marketplace installs are served from a fixture and nothing leaves the machine.",
+	"version": "0.0.0",
+	"publisher": "aihydro-e2e",
+	"private": true,
+	"license": "Apache-2.0",
+	"engines": { "vscode": "^1.80.0" },
+	"main": "./extension.js",
+	"activationEvents": ["onStartupFinished"]
+}
