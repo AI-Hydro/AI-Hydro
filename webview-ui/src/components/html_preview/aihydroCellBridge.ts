@@ -934,12 +934,59 @@ ${SCENE3D_FALLBACK_JS}
     return lines.join("\\n\\n");
   }
 
+  // A small polite live region per cell holds only the outcome ("Cell c1 finished."), so a
+  // screen-reader user hears that a run started, finished or failed without the whole
+  // output being re-read. It sits beside the output, which keeps its own empty placeholder.
+  function ensureStatusNode(cell) {
+    if (!cell) return null;
+    var node = cell.querySelector(".aihydro-cell-status-live");
+    if (node) return node;
+    var output = cell.querySelector(".aihydro-output");
+    if (!output) return null;
+    node = document.createElement("span");
+    node.className = "aihydro-sr-only aihydro-cell-status-live";
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-live", "polite");
+    var anchor = output.parentElement && output.parentElement.classList.contains("aihydro-output-wrap") ? output.parentElement : output;
+    anchor.parentNode.insertBefore(node, anchor);
+    return node;
+  }
+
+  function announceCell(cell, text) {
+    var node = ensureStatusNode(cell);
+    if (node) node.textContent = text;
+  }
+
+  function cellOf(el) {
+    return el && el.closest ? el.closest(".aihydro-cell") : null;
+  }
+
+  function cellLabel(cell) {
+    var id = cell ? cellId(cell) : "";
+    return id ? "Cell " + id : "Cell";
+  }
+
+  // Alt text for a kernel figure: the author's data-aihydro-alt on the cell, else a plain
+  // label naming the cell. The kernel result carries image bytes only (no figure title), so
+  // there is no title to fall back on.
+  function figureAlt(cell) {
+    var authored = cell && cell.getAttribute("data-aihydro-alt");
+    if (authored && authored.trim()) return authored.trim().slice(0, 250);
+    var id = cell ? cellId(cell) : "";
+    return id ? "Figure from cell " + id : "Figure";
+  }
+
   function renderOutputs(container, msg) {
     if (!container) return;
     var wrap = container.parentElement && container.parentElement.querySelector(".aihydro-output-images");
     if (wrap) wrap.remove();
     container.innerHTML = "";
     var outputs = msg.outputs || [];
+    var label = cellLabel(cellOf(container));
+    var failedRun = msg.status === "error" || !!msg.error || outputs.some(function(o) { return o.type === "error"; });
+    announceCell(cellOf(container), msg.status === "denied"
+      ? label + " was not run: Python execution was denied."
+      : failedRun ? label + " failed with an error." : label + " finished.");
     if (outputs.length === 0) {
       container.textContent = formatLegacy(msg);
       if (msg.images && msg.images.length) renderImages(container, msg.images);
@@ -1006,10 +1053,11 @@ ${SCENE3D_FALLBACK_JS}
   function renderImages(container, images) {
     var wrap = document.createElement("div");
     wrap.className = "aihydro-output-images";
+    var alt = figureAlt(cellOf(container));
     images.forEach(function(b64) {
       var img = document.createElement("img");
       img.src = "data:image/png;base64," + b64;
-      img.alt = "figure";
+      img.alt = alt;
       wrap.appendChild(img);
     });
     if (container.parentElement) container.parentElement.appendChild(wrap);
@@ -1084,6 +1132,7 @@ ${SCENE3D_FALLBACK_JS}
     cell.setAttribute("data-aihydro-cell-status", warming ? "warming" : "running");
     setRunButtonBusy(cell, true);
     if (output) {
+      announceCell(cell, cellLabel(cell) + " is running.");
       output.textContent = isVideoCell
         ? "Rendering animation… (this can take a moment)"
         : (warming ? "Warming up the Python kernel…" : "Running Python…");
@@ -1131,6 +1180,7 @@ ${SCENE3D_FALLBACK_JS}
       o.dataset.aihydroAwaiting = "";
     });
     document.querySelectorAll(".aihydro-output-images").forEach(function(w) { w.remove(); });
+    document.querySelectorAll(".aihydro-cell-status-live").forEach(function(n) { n.textContent = ""; });
     document.querySelectorAll(".aihydro-cell").forEach(function(cell) {
       cell.removeAttribute("data-aihydro-cell-status");
       setRunButtonBusy(cell, false);
@@ -1228,6 +1278,7 @@ ${SCENE3D_FALLBACK_JS}
 
       // ── Output copy button ──────────────────────────────────────────
       var outputEl = cell.querySelector(".aihydro-output");
+      ensureStatusNode(cell);
       if (outputEl && !outputEl.parentElement.classList.contains("aihydro-output-wrap")) {
         var wrap = document.createElement("div");
         wrap.className = "aihydro-output-wrap";

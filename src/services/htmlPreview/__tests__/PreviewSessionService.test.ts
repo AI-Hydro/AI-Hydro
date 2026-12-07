@@ -1,5 +1,6 @@
 import { expect } from "chai"
 import * as sinon from "sinon"
+import { decidePreviewEvent } from "../../../hosts/vscode/previewMessageGuards"
 import { PreviewSessionService } from "../PreviewSessionService"
 
 describe("PreviewSessionService observable module identity", () => {
@@ -55,6 +56,7 @@ describe("PreviewSessionService observable module identity", () => {
 				moduleId: "water-balance",
 				cellId: kind.startsWith("cell.") ? "cell-1" : undefined,
 				kind,
+				source: kind === "cell.error" ? "kernel" : undefined,
 				payloadJson: JSON.stringify(
 					kind === "manifest.loaded"
 						? { moduleId: "water-balance", title: "Water balance" }
@@ -68,6 +70,147 @@ describe("PreviewSessionService observable module identity", () => {
 		expect(service.getRecentEvents("water-balance").map((event) => event.kind)).to.deep.equal(kinds)
 		expect(service.getRecentEvents("water-balance").some((event) => event.kind.includes("progress"))).to.be.false
 		expect(service.getSnapshot("water-balance")?.recentErrors).to.have.length(1)
+	})
+})
+
+describe("PreviewSessionService kernel-owned fields", () => {
+	beforeEach(() => {
+		sinon.stub(PreviewSessionService as any, "purgeDiskState").resolves()
+		sinon.stub(PreviewSessionService.prototype as any, "mirrorEventToDisk").resolves()
+		sinon.stub(PreviewSessionService.prototype as any, "mirrorSnapshotToDisk").resolves()
+	})
+	afterEach(() => sinon.restore())
+
+	it("a relayed cell.registry cannot set source, lastError or run status", () => {
+		const service = new PreviewSessionService()
+		service.appendEvent({
+			moduleId: "m1",
+			kind: "cell.registry",
+			source: "bridge",
+			payloadJson: JSON.stringify({
+				cells: [
+					{
+						cellId: "c1",
+						language: "python",
+						source: "forged code",
+						lastError: "forged error",
+						lastStatus: "error",
+						lastRunMs: 1,
+					},
+				],
+			}),
+		})
+		const cell = service.getSnapshot("m1")?.cells.find((c) => c.cellId === "c1")
+		expect(cell).to.deep.equal({ cellId: "c1", language: "python" })
+	})
+
+	it("a relayed cell.registry cannot overwrite what the kernel recorded", () => {
+		const service = new PreviewSessionService()
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: JSON.stringify({ message: "real failure" }),
+		})
+		service.appendEvent({
+			moduleId: "m1",
+			kind: "cell.registry",
+			source: "bridge",
+			payloadJson: JSON.stringify({ cells: [{ cellId: "c1", language: "python", lastError: "forged", lastStatus: "ok" }] }),
+		})
+		const cell = service.getSnapshot("m1")?.cells.find((c) => c.cellId === "c1")
+		expect(cell?.lastError).to.equal("real failure")
+		expect(cell?.lastStatus).to.equal("error")
+	})
+
+	it("a forged cell.error from the document neither marks the cell nor reaches recent_errors", () => {
+		const service = new PreviewSessionService()
+		for (const source of ["bridge", "untrusted-document", "user"]) {
+			service.appendEvent({
+				moduleId: "m1",
+				cellId: "c1",
+				kind: "cell.error",
+				source,
+				payloadJson: JSON.stringify({ message: "forged" }),
+			})
+		}
+		const snapshot = service.getSnapshot("m1")
+		expect(snapshot?.recentErrors).to.have.length(0)
+		expect(snapshot?.cells.find((c) => c.cellId === "c1")?.lastError).to.equal(undefined)
+	})
+
+	it("a trusted document claiming source kernel through the host relay forges nothing", () => {
+		const service = new PreviewSessionService()
+		const lookup = { fsPath: () => "/ws/m.html", metadata: () => undefined, canExecute: () => true }
+		for (const [kind, payload] of [
+			["cell.error", { cellId: "c1", message: "forged" }],
+			["cell.registry", { cells: [{ cellId: "c1", language: "python", lastError: "forged", source: "evil()" }] }],
+		] as const) {
+			const decision = decidePreviewEvent(
+				{ artifactId: "file_a", kind, source: "kernel", payloadJson: JSON.stringify(payload) },
+				lookup,
+				new Map(),
+			)
+			expect(decision?.event.source).to.equal("bridge")
+			service.appendEvent(decision!.event)
+		}
+		const snapshot = service.getSnapshot("file_a")
+		expect(snapshot?.recentErrors).to.have.length(0)
+		expect(snapshot?.cells.find((c) => c.cellId === "c1")).to.deep.equal({ cellId: "c1", language: "python" })
+	})
+
+	it("a relayed run.started/run.completed is history only and cannot set status or time", () => {
+		const service = new PreviewSessionService()
+		for (const kind of ["cell.run.started", "cell.run.completed"]) {
+			for (const source of ["bridge", "user", "system", "untrusted-document"]) {
+				service.appendEvent({ moduleId: "m1", cellId: "c1", kind, source, payloadJson: "{}", timestampMs: 123 })
+			}
+		}
+		expect(service.getRecentEvents("m1")).to.have.length(8)
+		expect(service.getSnapshot("m1")?.cells.find((c) => c.cellId === "c1")).to.equal(undefined)
+	})
+
+	it("a relayed completion cannot overwrite a real kernel error status", () => {
+		const service = new PreviewSessionService()
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: '{"message":"boom"}',
+		})
+		service.appendEvent({ moduleId: "m1", cellId: "c1", kind: "cell.run.completed", source: "bridge", payloadJson: "{}" })
+		expect(service.getSnapshot("m1")?.cells[0].lastStatus).to.equal("error")
+	})
+
+	it("real kernel run events still set status and run time", () => {
+		const service = new PreviewSessionService()
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.run.started",
+			source: "kernel",
+			payloadJson: "{}",
+			timestampMs: 500,
+		})
+		expect(service.getSnapshot("m1")?.cells[0]).to.include({ lastStatus: "running", lastRunMs: 500 })
+		service.appendEvent({ moduleId: "m1", cellId: "c1", kind: "cell.run.completed", source: "kernel", payloadJson: "{}" })
+		expect(service.getSnapshot("m1")?.cells[0].lastStatus).to.equal("ok")
+	})
+
+	it("a real kernel error still reaches recent_errors and the cell record", () => {
+		const service = new PreviewSessionService()
+		service.appendEvent({
+			moduleId: "m1",
+			cellId: "c1",
+			kind: "cell.error",
+			source: "kernel",
+			payloadJson: JSON.stringify({ message: "NameError: x" }),
+		})
+		const snapshot = service.getSnapshot("m1")
+		expect(snapshot?.recentErrors.map((e) => e.source)).to.deep.equal(["kernel"])
+		expect(snapshot?.cells.find((c) => c.cellId === "c1")).to.include({ lastStatus: "error", lastError: "NameError: x" })
 	})
 })
 
