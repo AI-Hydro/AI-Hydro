@@ -134,7 +134,9 @@ Branch `vision2040/studio-p1p2` (Studio P1/P2; implements ADR-004 step 1 for use
 - **Catalogue entries are unsigned and carry no default licence.** The index has no
   signature or content hash, so every card says "Unsigned catalogue module/course". A licence
   is shown only if the entry declares one ("License not declared" otherwise); the mapper no
-  longer fills in CC-BY-4.0. Install/star counts that are zero or unknown are hidden rather
+  longer fills in CC-BY-4.0. (Wording superseded after ADR-010 step 2: the index now lists a SHA-256 per
+  file, so cards say "Catalogue lesson/course" and the sidebar says lessons are checked against the Modules
+  index and stay read-only until the learner allows code.) Install/star counts that are zero or unknown are hidden rather
   than shown as a fake zero. A failed catalogue fetch is an error with Retry, never an empty
   list.
 - **Installed does not mean trusted to execute.** A catalogue module on disk is still
