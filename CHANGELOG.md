@@ -9,7 +9,9 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
-## [Unreleased]
+## [0.4.18] - 2026-12-08
+
+Fixes to Studio's lesson package install found on a real Mac: Install finds a usable Python (your AI-Hydro settings, VS Code's user interpreter, PATH, or the usual conda and Homebrew locations) instead of failing when PATH only has an old Python, and it no longer offers an install that cannot work (for example Manim on macOS); instead it points to an environment that already has the package.
 
 ### Fixed
 
