@@ -806,6 +806,9 @@
 		},
 		"chromium-bidi": {
 			"zod": "$zod"
+		},
+		"exceljs": {
+			"unzipper": "0.12.5"
 		}
 	},
 	"devDependencies": {
