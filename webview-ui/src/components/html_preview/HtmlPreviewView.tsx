@@ -489,6 +489,15 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 	const [kernelInfo, setKernelInfo] = useState<ArtifactKernelInfoResponse | null>(null)
 	const [pythonEnvironments, setPythonEnvironments] = useState<PythonEnvironment[]>([])
 	const [activeProfileId, setActiveProfileId] = useState("")
+	// The host's explicit selection is the only source of truth for the interpreter. The ref
+	// mirrors it so actions read the value shown in the picker at the moment they run, not a
+	// value captured by an older render.
+	const activeProfileIdRef = useRef("")
+	const kernelInfoRequestSeq = useRef(0)
+	const selectProfile = useCallback((profileId: string) => {
+		activeProfileIdRef.current = profileId
+		setActiveProfileId(profileId)
+	}, [])
 	const [pythonCellCount, setPythonCellCount] = useState(0)
 	const [isRunning, setIsRunning] = useState(false)
 	const [runAllCurrent, setRunAllCurrent] = useState(0)
@@ -744,38 +753,49 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		window.dispatchEvent(new CustomEvent("htmlPreviewClear", { detail: { id: item.id } }))
 	}, [item?.id])
 
-	const refreshPythonEnvironments = useCallback(async () => {
+	const refreshPythonEnvironments = useCallback(async (): Promise<string> => {
 		try {
 			const list = await HtmlPreviewServiceClient.listPythonEnvironments(EmptyRequest.create())
 			setPythonEnvironments(list.environments)
-			setActiveProfileId(list.activeProfileId)
+			selectProfile(list.activeProfileId)
+			return list.activeProfileId
 		} catch (err) {
 			console.error("[HtmlPreviewView] Failed to list Python environments:", err)
+			return activeProfileIdRef.current
 		}
-	}, [])
+	}, [selectProfile])
 
-	const refreshKernelInfo = useCallback(async () => {
-		try {
-			const info = await HtmlPreviewServiceClient.getArtifactKernelInfo(
-				GetArtifactKernelInfoRequest.create({
-					artifactId: item?.id ?? "",
-					profileId: activeProfileId,
-				}),
-			)
-			setKernelInfo(info)
-			if (info.profileId) {
-				setActiveProfileId(info.profileId)
+	// Reads the kernel for one profile (default: the selected one). It never changes the
+	// selection, and a reply is dropped if a newer request was made or the selection moved on.
+	const refreshKernelInfo = useCallback(
+		async (profileId?: string) => {
+			const requested = profileId ?? activeProfileIdRef.current
+			const seq = ++kernelInfoRequestSeq.current
+			try {
+				const info = await HtmlPreviewServiceClient.getArtifactKernelInfo(
+					GetArtifactKernelInfoRequest.create({
+						artifactId: item?.id ?? "",
+						profileId: requested,
+					}),
+				)
+				if (seq !== kernelInfoRequestSeq.current || (requested && requested !== activeProfileIdRef.current)) {
+					return
+				}
+				setKernelInfo(info)
+			} catch (err) {
+				console.error("[HtmlPreviewView] Failed to fetch kernel info:", err)
 			}
-		} catch (err) {
-			console.error("[HtmlPreviewView] Failed to fetch kernel info:", err)
-		}
-	}, [item?.id, activeProfileId])
+		},
+		[item?.id],
+	)
 
 	const refreshKernelState = useCallback(async () => {
-		await refreshPythonEnvironments()
-		await refreshKernelInfo()
+		const selected = await refreshPythonEnvironments()
+		await refreshKernelInfo(selected)
 	}, [refreshPythonEnvironments, refreshKernelInfo])
 
+	// Runs on mount and when the artifact changes. Both callbacks depend only on the artifact id,
+	// so nothing the refresh itself writes can re-trigger it.
 	useEffect(() => {
 		void refreshKernelState()
 	}, [refreshKernelState])
@@ -888,7 +908,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 					const response = await HtmlPreviewServiceClient.runArtifactCode(
 						RunArtifactCodeRequest.create({
 							artifactId: artifactIdFromContext,
-							profileId: activeProfileId,
+							profileId: activeProfileIdRef.current,
 							language: ArtifactCodeLanguage.ARTIFACT_CODE_LANGUAGE_PYTHON,
 							code: runCode,
 							cellId: runCellId ?? "",
@@ -923,20 +943,20 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 				}
 			}
 		},
-		[canExecute, item?.id, activeProfileId, postResultToIframe, refreshKernelInfo],
+		[canExecute, item?.id, postResultToIframe, refreshKernelInfo],
 	)
 
 	const handleProfileChange = useCallback(
 		async (profileId: string) => {
 			try {
 				await HtmlPreviewServiceClient.setArtifactKernelProfile(SetArtifactKernelProfileRequest.create({ profileId }))
-				setActiveProfileId(profileId)
+				selectProfile(profileId)
 				await refreshKernelState()
 			} catch (err) {
 				console.error("[HtmlPreviewView] Failed to set kernel profile:", err)
 			}
 		},
-		[refreshKernelState],
+		[refreshKernelState, selectProfile],
 	)
 
 	const handleProbeEnvironment = useCallback(async () => {
@@ -945,7 +965,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		}
 		try {
 			const response = await HtmlPreviewServiceClient.probePythonEnvironment(
-				ProbePythonEnvironmentRequest.create({ profileId: activeProfileId, artifactId: item.id }),
+				ProbePythonEnvironmentRequest.create({ profileId: activeProfileIdRef.current, artifactId: item.id }),
 			)
 			postResultToIframe({
 				type: "artifact/runCodeResult",
@@ -958,7 +978,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		} catch (err) {
 			console.error("[HtmlPreviewView] Failed to probe environment:", err)
 		}
-	}, [activeProfileId, item?.id, postResultToIframe, refreshKernelInfo])
+	}, [item?.id, postResultToIframe, refreshKernelInfo])
 
 	useEffect(() => {
 		const onMessage = (event: MessageEvent) => {
@@ -1413,13 +1433,13 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		}
 		try {
 			await HtmlPreviewServiceClient.restartArtifactKernel(
-				RestartArtifactKernelRequest.create({ artifactId: item.id, profileId: activeProfileId }),
+				RestartArtifactKernelRequest.create({ artifactId: item.id, profileId: activeProfileIdRef.current }),
 			)
 			await refreshKernelState()
 		} catch (err) {
 			console.error("[HtmlPreviewView] Failed to restart kernel:", err)
 		}
-	}, [item?.id, activeProfileId, refreshKernelState])
+	}, [item?.id, refreshKernelState])
 
 	const handleStop = useCallback(async () => {
 		if (!item?.id) {
@@ -1443,7 +1463,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 			// because it would not stop). The cell's own result, already on its way
 			// through handleArtifactRunCode, carries the outcome shown to the learner.
 			const outcome = await HtmlPreviewServiceClient.interruptArtifactKernel(
-				InterruptArtifactKernelRequest.create({ artifactId: item.id, profileId: activeProfileId }),
+				InterruptArtifactKernelRequest.create({ artifactId: item.id, profileId: activeProfileIdRef.current }),
 			)
 			if (!outcome.recovered) {
 				console.warn("[HtmlPreviewView] Kernel did not stop on interrupt:", outcome.error)
@@ -1455,7 +1475,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 			setIsRunning(isRunningRef.current)
 			void refreshKernelInfo()
 		}
-	}, [item?.id, activeProfileId, refreshKernelInfo, postResultToIframe])
+	}, [item?.id, refreshKernelInfo, postResultToIframe])
 
 	const handleRestartAndRunAll = useCallback(async () => {
 		await handleRestartKernel()

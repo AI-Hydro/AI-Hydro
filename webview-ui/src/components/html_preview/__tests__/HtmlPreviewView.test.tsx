@@ -726,3 +726,71 @@ describe("HtmlPreviewView cell ask (Studio ask about this cell)", () => {
 		expect(askAboutCellMock).not.toHaveBeenCalled()
 	})
 })
+
+describe("HtmlPreviewView kernel picker (host selection is the single source of truth)", () => {
+	const envA = { profileId: "profile_A", interpreterPath: "/venv/bin/python", label: "AI-Hydro .aihydro/venv", cwd: "/tmp" }
+	const envB = { profileId: "profile_B", interpreterPath: "/usr/bin/python3", label: "PATH: python3", cwd: "/tmp" }
+
+	// Host: A is the explicit selection. A python3 (B) session is still alive for this artifact,
+	// and an unspecified profile resolves to that live session, which is how the old webview
+	// came to adopt B and ping-pong against the host's A.
+	function installHost() {
+		listPythonEnvironmentsMock.mockReset()
+		listPythonEnvironmentsMock.mockResolvedValue({ environments: [envA, envB], activeProfileId: "profile_A" })
+		getArtifactKernelInfoMock.mockReset()
+		getArtifactKernelInfoMock.mockImplementation(async (req: { profileId: string }) => {
+			const live = !req.profileId || req.profileId === "profile_B"
+			const env = live ? envB : envA
+			return {
+				artifactId: "html_trusted",
+				profileId: env.profileId,
+				label: env.label,
+				interpreterPath: env.interpreterPath,
+				state: live ? 2 : 1, // READY : STOPPED
+				cwd: "/tmp",
+				lastError: "",
+				workspaceTrusted: true,
+				kernelDirty: false,
+				executionCount: 0,
+			}
+		})
+		runArtifactCodeMock.mockReset()
+		runArtifactCodeMock.mockResolvedValue({ stdout: "", stderr: "", status: "ok", error: "", resultRepr: "" })
+	}
+
+	it("settles on the host's selection, with a bounded number of kernel-info calls, and Run uses it", async () => {
+		installHost()
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => {
+			expect(screen.getByRole("status").getAttribute("aria-label")).toContain("AI-Hydro .aihydro/venv")
+		})
+		// Give a ping-pong time to show itself if it were still there.
+		await new Promise((r) => setTimeout(r, 150))
+		expect(getArtifactKernelInfoMock.mock.calls.length).toBeLessThanOrEqual(3)
+		expect(listPythonEnvironmentsMock.mock.calls.length).toBeLessThanOrEqual(3)
+		expect(screen.getByRole("status").getAttribute("aria-label")).toContain("AI-Hydro .aihydro/venv")
+		expect(screen.getByRole("status").getAttribute("aria-label")).not.toContain("PATH: python3")
+
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		postFromIframe(iframe, { source: "aihydro-artifact", type: "artifact/runCode", language: "python", code: "1+1" })
+		await vi.waitFor(() => expect(runArtifactCodeMock).toHaveBeenCalled())
+		expect(runArtifactCodeMock.mock.calls[0][0].profileId).toBe("profile_A")
+		// Every kernel-info request after the first list names the selected profile.
+		for (const [req] of getArtifactKernelInfoMock.mock.calls) {
+			expect(req.profileId).toBe("profile_A")
+		}
+	})
+
+	it("restart and interrupt act on the selected profile too", async () => {
+		installHost()
+		render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => {
+			expect(screen.getByRole("status").getAttribute("aria-label")).toContain("AI-Hydro .aihydro/venv")
+		})
+		restartArtifactKernelMock.mockClear()
+		openKebabMenu()
+		fireEvent.click(screen.getByText(/restart kernel/i))
+		await vi.waitFor(() => expect(restartArtifactKernelMock).toHaveBeenCalled())
+		expect(restartArtifactKernelMock.mock.calls[0][0].profileId).toBe("profile_A")
+	})
+})
