@@ -313,10 +313,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const r = await installLessonRequirements(h.env, u, "a1")
 			expect(r.status).to.equal("cancelled")
 			expect(u.confirms[0].message).to.equal(
-				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first with python3 (Python 3.12.1).",
+				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first with /usr/bin/python3 (Python 3.12.1).",
 			)
 			expect(u.confirms[0].detail).to.equal(
-				`"python3" -m venv "${STUDIO_DIR}"\n"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
+				`"/usr/bin/python3" -m venv "${STUDIO_DIR}"\n"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
 			)
 			expect(h.machine.pipCalls()).to.have.length(0)
 			expect(h.machine.calls.some((c) => c.args.includes("venv"))).to.equal(false)
