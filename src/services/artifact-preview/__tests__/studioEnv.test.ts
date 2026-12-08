@@ -1,7 +1,17 @@
 import * as path from "node:path"
 import { expect } from "chai"
 import { describe, it } from "mocha"
-import { describePipCommand, ensureStudioEnv, installableNames, pipInstallArgs, runStudioPip, studioEnvDir } from "../studioEnv"
+import {
+	checkStudioResolvable,
+	classifyPipFailure,
+	describePipCommand,
+	ensureStudioEnv,
+	installableNames,
+	pipInstallArgs,
+	pipResolveArgs,
+	runStudioPip,
+	studioEnvDir,
+} from "../studioEnv"
 import { createFakeStudioMachine, STUDIO_DIR, STUDIO_PY } from "./studioEnvFake"
 
 const opts = { venvDir: STUDIO_DIR, pythonCandidates: ["python3"] }
@@ -140,7 +150,7 @@ describe("Studio environment (S4, S5)", () => {
 			expect(m.pipCalls()).to.have.length(0)
 		})
 
-		it("maps cancel, offline and failure", async () => {
+		it("maps cancel, offline, no wheels and failure", async () => {
 			const m = createFakeStudioMachine()
 			venv(m)
 			const ctl = new AbortController()
@@ -160,8 +170,9 @@ describe("Studio environment (S4, S5)", () => {
 			}
 			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })).outcome).to.equal("offline")
 
-			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: No matching distribution found for manim" }
-			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["manim"] })).outcome).to.equal("offline")
+			// Reaching PyPI and finding no wheels is not "offline" (it used to be reported as "Couldn't reach PyPI").
+			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: No matching distribution found for pycairo>=1.13" }
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["manim"] })).outcome).to.equal("unavailable")
 
 			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: something else broke" }
 			const failed = await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })
@@ -170,6 +181,73 @@ describe("Studio environment (S4, S5)", () => {
 
 			m.pip.result = { exitCode: null, stdout: "", stderr: "", timedOut: true }
 			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })).outcome).to.equal("failed")
+		})
+	})
+
+	describe("resolvability dry run", () => {
+		it("classifies pip failures: no wheels, unreachable index, anything else", () => {
+			expect(classifyPipFailure("", "ERROR: No matching distribution found for pycairo")).to.equal("unavailable")
+			expect(classifyPipFailure("", "ERROR: Could not find a version that satisfies the requirement x")).to.equal(
+				"unavailable",
+			)
+			expect(classifyPipFailure("", "WARNING: Retrying ReadTimeoutError\nERROR: ResolutionImpossible")).to.equal(
+				"unavailable",
+			)
+			expect(
+				classifyPipFailure(
+					"",
+					"Max retries exceeded ... NewConnectionError\nERROR: No matching distribution found for numpy",
+				),
+			).to.equal("offline")
+			expect(classifyPipFailure("", "nodename nor servname provided")).to.equal("offline")
+			expect(classifyPipFailure("", "Read timed out.\nERROR: No matching distribution found for numpy")).to.equal("offline")
+			expect(classifyPipFailure("", "ERROR: no such option: --dry-run")).to.equal("other")
+		})
+
+		it("builds an isolated, wheels-only dry run that ignores what is installed, names after -- and allowlisted", () => {
+			expect(pipResolveArgs(["numpy", "--index-url=http://evil", "requests", "Manim"])).to.deep.equal([
+				"-I",
+				"-m",
+				"pip",
+				"install",
+				"--dry-run",
+				"--ignore-installed",
+				"--quiet",
+				"--disable-pip-version-check",
+				"--no-input",
+				"--only-binary=:all:",
+				"--",
+				"numpy",
+				"manim",
+			])
+		})
+
+		it("runs argv only (no shell), with the given env, a timeout and a tree kill, and maps the verdict", async () => {
+			const m = createFakeStudioMachine()
+			const r = await checkStudioResolvable(m.deps, { python: "python3", names: ["numpy"], env: { A: "1" } })
+			expect(r).to.deep.equal({ verdict: "resolvable", cancelled: false })
+			const call = m.dryRunCalls()[0]
+			expect(call.command).to.equal("python3")
+			expect(call.options?.env).to.deep.equal({ A: "1" })
+			expect(call.options?.killTree).to.equal(true)
+			expect(call.options?.timeoutMs).to.equal(120_000)
+
+			m.dryRun.resolve = () => ({ exitCode: 1, stdout: "", stderr: "ERROR: No matching distribution found for pycairo" })
+			expect((await checkStudioResolvable(m.deps, { python: "python3", names: ["manim"] })).verdict).to.equal(
+				"unresolvable",
+			)
+			m.dryRun.resolve = () => ({ exitCode: 1, stdout: "", stderr: "Temporary failure in name resolution" })
+			expect((await checkStudioResolvable(m.deps, { python: "python3", names: ["numpy"] })).verdict).to.equal("unknown")
+			m.dryRun.resolve = () => ({ exitCode: null, stdout: "", stderr: "", timedOut: true })
+			expect((await checkStudioResolvable(m.deps, { python: "python3", names: ["numpy"] })).verdict).to.equal("unknown")
+			// A spawn failure (no such interpreter) is unclear, not a no.
+			expect((await checkStudioResolvable(m.deps, { python: "/nope/python", names: ["numpy"] })).verdict).to.equal(
+				"unknown",
+			)
+			// Nothing allowlisted: nothing is run.
+			const before = m.calls.length
+			expect((await checkStudioResolvable(m.deps, { python: "python3", names: ["requests"] })).verdict).to.equal("unknown")
+			expect(m.calls.length).to.equal(before)
 		})
 	})
 })

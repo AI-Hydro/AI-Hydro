@@ -11,6 +11,8 @@ import {
 	clearFailedCellNames,
 	noteCellImportFailure,
 	resetPreflightStateForTests,
+	setPreflightClockForTests,
+	UNRESOLVABLE_TTL_MS,
 } from "../lessonPreflight"
 import { type CheckProcessResult, RequirementsChecker } from "../requirementsCheck"
 import { createFakeStudioMachine, type FakeStudioMachine, STUDIO_DIR, STUDIO_PY } from "./studioEnvFake"
@@ -122,6 +124,7 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		pythonSearch: { isWorkspaceBound: () => false, realpath: async (p) => p },
 		pipEnv: () => ({ SCRUBBED: "1" }),
 		displayPath: (p) => p.replace("/home/u", "~"),
+		platform: "linux",
 	}
 	Object.defineProperty(h, "setExecutionCount", { value: (n: number) => (executionCount = n) })
 	return h
@@ -279,6 +282,7 @@ describe("lesson preflight (S3, S5, S6)", () => {
 				html: manifest({ python: ["numpy"], optional_python: ["manim"] }),
 				installed: { [VSCODE.interpreterPath]: ["numpy"] },
 			})
+			h.env.platform = "win32" // manim has wheels on Windows only
 			expect(noteCellImportFailure(h.env, "a1", "somethingelse")).to.deep.equal([])
 			expect(noteCellImportFailure(h.env, "a1", "numpy.core")).to.deep.equal([])
 			expect(noteCellImportFailure(h.env, "a1", "")).to.deep.equal([])
@@ -363,7 +367,7 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const h = harness()
 			const u = ui(true)
 			h.machine.pip.onRun = async () => {
-				u.aborts[0].abort()
+				u.aborts[u.aborts.length - 1].abort()
 				return { exitCode: null, stdout: "", stderr: "", aborted: true }
 			}
 			const r = await installLessonRequirements(h.env, u, "a1")
@@ -501,6 +505,227 @@ describe("lesson preflight (S3, S5, S6)", () => {
 				expect(h.restarts).to.deep.equal(expectRestart ? [] : ["p-studio"])
 				if (expectRestart) expect(r.message).to.contain("Restart the kernel to use the new packages")
 			}
+		})
+	})
+
+	describe("installable here (resolvability)", () => {
+		const MANIM_LESSON = manifest({ python: ["numpy"], optional_python: ["manim"] })
+		const NO_WHEELS: { exitCode: number; stdout: string; stderr: string } = {
+			exitCode: 1,
+			stdout: "",
+			stderr: "ERROR: Could not find a version that satisfies the requirement pycairo>=1.13\nERROR: No matching distribution found for pycairo>=1.13",
+		}
+
+		it("does not offer Install for manim on macOS or Linux after a failed cell, and says why in plain words", async () => {
+			for (const platform of ["darwin", "linux"] as const) {
+				resetPreflightStateForTests()
+				const h = harness({ html: MANIM_LESSON, installed: { [VSCODE.interpreterPath]: ["numpy"] } })
+				h.env.platform = platform
+				noteCellImportFailure(h.env, "a1", "manim")
+				const r = await checkLessonRequirements(h.env, "a1")
+				expect(r.state).to.equal("missing")
+				expect(r.installable).to.deep.equal([])
+				expect(r.installUnavailable).to.equal(
+					"Manim needs system libraries that can't be installed automatically on this computer. Use an environment that already has it, or skip this cell: the lesson works without it.",
+				)
+				const u = ui(true)
+				const i = await installLessonRequirements(h.env, u, "a1")
+				expect(i.status).to.equal("unavailable")
+				expect(i.message).to.equal(r.installUnavailable)
+				expect(u.confirms).to.have.length(0)
+				expect(h.machine.calls).to.have.length(0)
+			}
+		})
+
+		it("runs a dry run before the modal, with the exact isolated argv and the install's environment", async () => {
+			const h = harness()
+			const log: string[] = []
+			const u = ui(false, log)
+			await installLessonRequirements(h.env, u, "a1")
+			const dry = h.machine.dryRunCalls()
+			expect(dry).to.have.length(1)
+			expect(dry[0].command).to.equal("/usr/bin/python3") // the absolute base Python that would create the environment
+			expect(dry[0].args).to.deep.equal([
+				"-I",
+				"-m",
+				"pip",
+				"install",
+				"--dry-run",
+				"--ignore-installed",
+				"--quiet",
+				"--disable-pip-version-check",
+				"--no-input",
+				"--only-binary=:all:",
+				"--",
+				"numpy",
+				"matplotlib",
+			])
+			expect(dry[0].options?.env).to.deep.equal({ SCRUBBED: "1" })
+			expect(dry[0].options?.cwd).to.not.include("/ws")
+			expect(dry[0].options?.timeoutMs).to.be.a("number")
+			expect(log).to.deep.equal(["progress", "confirm"])
+		})
+
+		it("uses the Studio environment's own pip for the dry run when it exists", async () => {
+			const h = harness()
+			;[STUDIO_DIR, `${STUDIO_DIR}/pyvenv.cfg`, STUDIO_PY].forEach((f) => h.machine.files.add(f))
+			await installLessonRequirements(h.env, ui(false), "a1")
+			expect(h.machine.dryRunCalls().map((c) => c.command)).to.deep.equal([STUDIO_PY])
+		})
+
+		it("a dry run that finds no wheels stops before the modal, and the next check no longer offers Install", async () => {
+			const h = harness({ html: manifest({ python: ["xarray"] }) })
+			h.machine.dryRun.resolve = () => NO_WHEELS
+			const u = ui(true)
+			const r = await installLessonRequirements(h.env, u, "a1")
+			expect(r.status).to.equal("unavailable")
+			expect(r.message).to.equal(
+				"Xarray needs system libraries that can't be installed automatically on this computer. Use an environment that already has it.",
+			)
+			expect(u.confirms).to.have.length(0)
+			expect(h.machine.pipCalls()).to.have.length(0)
+			expect(h.machine.calls.some((c) => c.args.includes("venv"))).to.equal(false)
+			expect(h.machine.locks.taken).to.equal(0)
+			const after = await checkLessonRequirements(h.env, "a1")
+			expect(after.installable).to.deep.equal([])
+			expect(after.installUnavailable).to.equal(r.message)
+		})
+
+		it("forgets a no after a while, so a fixed pip index or proxy is tried again", async () => {
+			let t = 1_000
+			setPreflightClockForTests(() => t)
+			const h = harness({ html: manifest({ python: ["xarray"] }) })
+			h.machine.dryRun.resolve = () => NO_WHEELS
+			expect((await installLessonRequirements(h.env, ui(true), "a1")).status).to.equal("unavailable")
+			expect((await checkLessonRequirements(h.env, "a1")).installable).to.deep.equal([])
+			t += UNRESOLVABLE_TTL_MS + 1
+			const later = await checkLessonRequirements(h.env, "a1")
+			expect(later.installable).to.deep.equal(["xarray"])
+			expect(later.installUnavailable).to.equal("")
+		})
+
+		it("skips the dry run when the Studio path is not a verified virtual environment", async () => {
+			const h = harness()
+			;[STUDIO_DIR, STUDIO_PY].forEach((f) => h.machine.files.add(f)) // no pyvenv.cfg
+			await installLessonRequirements(h.env, ui(false), "a1")
+			expect(h.machine.dryRunCalls()).to.have.length(0)
+		})
+
+		it("with several names, finds which ones have no wheels and keeps offering the rest", async () => {
+			const h = harness()
+			h.machine.dryRun.resolve = (names) =>
+				names.includes("matplotlib") ? NO_WHEELS : { exitCode: 0, stdout: "", stderr: "" }
+			const r = await installLessonRequirements(h.env, ui(true), "a1")
+			expect(r.status).to.equal("unavailable")
+			expect(r.message).to.match(/^Matplotlib needs system libraries/)
+			expect(h.machine.dryRunCalls().map((c) => c.args.slice(c.args.indexOf("--") + 1))).to.deep.equal([
+				["numpy", "matplotlib"],
+				["numpy"],
+				["matplotlib"],
+			])
+			const after = await checkLessonRequirements(h.env, "a1")
+			expect(after.installable).to.deep.equal(["numpy"])
+		})
+
+		it("an unclear dry run (offline, old pip, timeout, no pip) changes nothing: the modal is still shown", async () => {
+			const unclear = [
+				{
+					exitCode: 1,
+					stdout: "",
+					stderr: "WARNING: Retrying ... NewConnectionError\nERROR: No matching distribution found for numpy",
+				},
+				{ exitCode: 2, stdout: "", stderr: "no such option: --dry-run" },
+				{ exitCode: null, stdout: "", stderr: "", timedOut: true },
+				{ exitCode: 1, stdout: "", stderr: "No module named pip" },
+			]
+			for (const result of unclear) {
+				resetPreflightStateForTests()
+				const h = harness()
+				h.machine.dryRun.resolve = () => result
+				const u = ui(false)
+				expect((await installLessonRequirements(h.env, u, "a1")).status).to.equal("cancelled")
+				expect(u.confirms).to.have.length(1)
+				expect((await checkLessonRequirements(h.env, "a1")).installable).to.deep.equal(["numpy", "matplotlib"])
+			}
+		})
+
+		it("a dependency conflict is a definite no even when a request was retried on the way", async () => {
+			const h = harness({ html: manifest({ python: ["xarray"] }) })
+			h.machine.dryRun.resolve = () => ({
+				exitCode: 1,
+				stdout: "",
+				stderr: "WARNING: Retrying ... ReadTimeoutError\nERROR: ResolutionImpossible: for help visit https://pip.pypa.io/",
+			})
+			expect((await installLessonRequirements(h.env, ui(true), "a1")).status).to.equal("unavailable")
+		})
+
+		it("cancelling the dry run installs nothing and asks nothing", async () => {
+			const h = harness()
+			const u = ui(true)
+			h.machine.dryRun.resolve = () => {
+				u.aborts[0].abort()
+				return { exitCode: null, stdout: "", stderr: "", aborted: true }
+			}
+			expect((await installLessonRequirements(h.env, u, "a1")).status).to.equal("cancelled")
+			expect(u.confirms).to.have.length(0)
+			expect(h.machine.pipCalls()).to.have.length(0)
+		})
+
+		it("an install that itself finds no wheels for one name says so and stops offering it", async () => {
+			const h = harness({ html: manifest({ python: ["xarray"] }) })
+			h.machine.pip.result = NO_WHEELS
+			const r = await installLessonRequirements(h.env, ui(true), "a1")
+			expect(r.status).to.equal("unavailable")
+			expect(r.message).to.match(/^Xarray needs system libraries/)
+			expect((await checkLessonRequirements(h.env, "a1")).installable).to.deep.equal([])
+		})
+	})
+
+	describe("alternatives for a failed cell (optional package)", () => {
+		const OTHER = profile("p-conda", "path", "/opt/conda/bin/python", "conda: base")
+		const MANIM_LESSON = manifest({ python: ["numpy"], optional_python: ["manim"] })
+
+		it("offers a non-workspace environment that has the failed optional package and everything required", async () => {
+			const h = harness({
+				html: MANIM_LESSON,
+				envs: [VSCODE, WORKSPACE, OTHER],
+				installed: {
+					[VSCODE.interpreterPath]: ["numpy"],
+					[WORKSPACE.interpreterPath]: ["numpy", "manim"],
+					[OTHER.interpreterPath]: ["numpy", "manim"],
+				},
+			})
+			h.env.platform = "darwin"
+			// Before any failure, an optional package alone probes nothing else.
+			expect((await checkLessonRequirements(h.env, "a1")).alternatives).to.deep.equal([])
+			expect(h.checkedInterpreters).to.deep.equal([VSCODE.interpreterPath])
+			noteCellImportFailure(h.env, "a1", "manim")
+			const r = await checkLessonRequirements(h.env, "a1")
+			expect(r.alternatives).to.deep.equal([{ profileId: "p-conda", label: "conda: base" }])
+			expect(r.installable).to.deep.equal([])
+			expect(h.checkedInterpreters).to.not.include(WORKSPACE.interpreterPath)
+		})
+
+		it("does not offer an environment that has the optional package but lacks a required one", async () => {
+			const h = harness({
+				html: MANIM_LESSON,
+				envs: [VSCODE, OTHER],
+				installed: { [VSCODE.interpreterPath]: ["numpy"], [OTHER.interpreterPath]: ["manim"] },
+			})
+			noteCellImportFailure(h.env, "a1", "manim")
+			expect((await checkLessonRequirements(h.env, "a1")).alternatives).to.deep.equal([])
+		})
+
+		it("probes no alternative before Python is allowed", async () => {
+			const h = harness({
+				html: MANIM_LESSON,
+				envs: [VSCODE, OTHER],
+				installed: { [VSCODE.interpreterPath]: ["numpy"], [OTHER.interpreterPath]: ["numpy", "manim"] },
+			})
+			noteCellImportFailure(h.env, "a1", "manim")
+			h.state.approved = false
+			expect((await checkLessonRequirements(h.env, "a1")).state).to.equal("unchecked")
+			expect(h.checkedInterpreters).to.deep.equal([])
 		})
 	})
 })

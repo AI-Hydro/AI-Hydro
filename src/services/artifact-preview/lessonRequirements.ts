@@ -23,6 +23,16 @@ export const STUDIO_INSTALL_ALLOWLIST: readonly string[] = [
 	"manim",
 ]
 
+/**
+ * Allowlisted packages that can be installed (wheels only) on some systems and not others. `manim` needs `pycairo`,
+ * which PyPI ships as wheels for Windows only (checked 2026-12-08), so `--only-binary=:all:` can never resolve it on
+ * macOS or Linux. Everything else is still checked with a dry run before the install is offered (see lessonPreflight),
+ * so this list only saves a learner the click; it never makes a package installable.
+ */
+export const STUDIO_INSTALL_PLATFORMS: Readonly<Record<string, readonly NodeJS.Platform[]>> = {
+	manim: ["win32"],
+}
+
 /** At most this many names are read from one lesson; more than this and the whole declaration is ignored. */
 export const MAX_REQUIREMENT_NAMES = 16
 
@@ -42,6 +52,13 @@ export function isValidRequirementName(value: unknown): value is string {
 
 export function isInstallable(name: string): boolean {
 	return STUDIO_INSTALL_ALLOWLIST.includes(normalizeRequirementName(name))
+}
+
+/** Whether an allowlisted name can be installed from wheels on this platform at all (see STUDIO_INSTALL_PLATFORMS). */
+export function isInstallableOn(name: string, platform: NodeJS.Platform): boolean {
+	if (!isInstallable(name)) return false
+	const only = STUDIO_INSTALL_PLATFORMS[normalizeRequirementName(name)]
+	return !only || only.includes(platform)
 }
 
 export interface LessonRequirements {

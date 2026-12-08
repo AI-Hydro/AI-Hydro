@@ -366,7 +366,7 @@ The simplification is **display-only** — your source file is unchanged. Hover 
 
 ### A cell that imports manim fails at that line with `ModuleNotFoundError`
 
-Manim is an optional dependency, so a cell that does `from manim import *` stops at that line with `ModuleNotFoundError: No module named 'manim'` when the kernel's environment does not have it. When the lesson lists manim, Studio then shows a card above the lesson that can install it into a private AI-Hydro Studio environment after you confirm (wheels only, so it can fail on a platform with no manim wheel). To do it yourself, install it in the active kernel environment:
+Manim is an optional dependency, so a cell that does `from manim import *` stops at that line with `ModuleNotFoundError: No module named 'manim'` when the kernel's environment does not have it. When the lesson lists manim, Studio then shows a card above the lesson that can install it into a private AI-Hydro Studio environment after you confirm (wheels only: manim's pycairo dependency has wheels for Windows only, so on macOS and Linux the card offers an environment that already has manim instead, and says the lesson works without it). To do it yourself, install it in the active kernel environment:
 
 ```bash
 pip install manim

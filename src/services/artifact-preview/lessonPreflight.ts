@@ -11,13 +11,14 @@
  */
 import type { MarketplaceRunGate } from "@/core/controller/htmlPreview/marketplaceConsent"
 import type { ToolsEnvDeps } from "@/core/mcp/toolsEnv/managedVenv"
-import { INSTALL_LOCK_NAME } from "@/core/mcp/toolsEnv/managedVenv"
+import { INSTALL_LOCK_NAME, verifyIsVenv } from "@/core/mcp/toolsEnv/managedVenv"
 import type { ArtifactRef } from "./ArtifactPreviewService"
 import { isWorkspaceDerived } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
 import {
 	declaredNameForMissingModule,
 	declaredNames,
+	isInstallableOn,
 	isValidRequirementName,
 	type LessonRequirements,
 	normalizeRequirementName,
@@ -26,6 +27,7 @@ import {
 import type { CheckTarget, RequirementsChecker } from "./requirementsCheck"
 import { findStudioBasePython, noPythonMessage, type StudioPythonSearch } from "./studioBasePython"
 import {
+	checkStudioResolvable,
 	describePipCommand,
 	ensureStudioEnv,
 	installableNames,
@@ -44,6 +46,8 @@ export interface PreflightResult {
 	interpreterLabel: string
 	alternatives: Array<{ profileId: string; label: string }>
 	installable: string[]
+	/** Plain words for packages the lesson needs that Studio cannot install on this computer; empty when none. */
+	installUnavailable: string
 	studioEnvExists: boolean
 	message: string
 }
@@ -72,6 +76,8 @@ export interface PreflightEnv {
 	pythonExecutionNever(): boolean
 	/** Whether Python may run now with no prompt (see isPythonExecutionPreapproved); the check never asks. */
 	pythonPreapproved(coveredByConsent: boolean): boolean
+	/** The host's platform: some allowlisted packages have wheels for some systems only. */
+	platform: NodeJS.Platform
 }
 
 // ── per-process state (module level, like the tools-environment instance) ────────────────────────────────────────
@@ -79,6 +85,32 @@ export interface PreflightEnv {
 const environmentFacts = new Map<string, EnvironmentFacts>()
 /** Names a ModuleNotFoundError named in a cell of this document that the document declares (set by the host only). */
 const failedCellNames = new Map<string, Set<string>>()
+/**
+ * Names a dry run found no wheels for on this computer (normalised), with when. Process-wide: the answer depends on the
+ * system, not on the lesson. It expires, so a learner who fixes their pip index or proxy is asked again.
+ */
+const unresolvableNames = new Map<string, number>()
+export const UNRESOLVABLE_TTL_MS = 10 * 60_000
+let now: () => number = Date.now
+
+export function setPreflightClockForTests(clock: (() => number) | undefined): void {
+	now = clock ?? Date.now
+}
+
+function rememberUnresolvable(name: string): void {
+	unresolvableNames.set(normalizeRequirementName(name), now())
+}
+
+function knownUnresolvable(name: string): boolean {
+	const key = normalizeRequirementName(name)
+	const at = unresolvableNames.get(key)
+	if (at === undefined) return false
+	if (now() - at > UNRESOLVABLE_TTL_MS) {
+		unresolvableNames.delete(key)
+		return false
+	}
+	return true
+}
 /** The install call that owns the single install slot; only that call releases it. */
 let installOwner: object | undefined
 
@@ -90,6 +122,8 @@ export function getEnvironmentFacts(moduleId: string): EnvironmentFacts | undefi
 export function resetPreflightStateForTests(): void {
 	environmentFacts.clear()
 	failedCellNames.clear()
+	unresolvableNames.clear()
+	now = Date.now
 	installOwner = undefined
 }
 
@@ -146,6 +180,34 @@ function targetOf(profile: KernelProfile): CheckTarget {
 
 const MAX_ALTERNATIVE_PROBES = 4
 
+/** Whether Studio can offer to install `name` here: allowlisted, wheels exist for this platform, no dry run said no. */
+function installableHere(name: string, platform: NodeJS.Platform): boolean {
+	return isInstallableOn(name, platform) && !knownUnresolvable(name)
+}
+
+function capitalize(name: string): string {
+	return name ? `${name[0].toUpperCase()}${name.slice(1)}` : name
+}
+
+/** The learner-facing sentence for allowlisted packages Studio cannot install on this computer. */
+export function unavailableMessage(names: string[], optional: boolean): string {
+	if (names.length === 0) return ""
+	const one = names.length === 1
+	const it = one ? "it" : "them"
+	return `${capitalize(joinNames(names))} ${one ? "needs" : "need"} system libraries that can't be installed automatically on this computer. Use an environment that already has ${it}${optional ? `, or skip this cell: the lesson works without ${it}` : ""}.`
+}
+
+/** The allowlisted names among `wanted` that cannot be installed here, and the sentence about them. */
+function unavailableAmong(
+	wanted: string[],
+	requirements: LessonRequirements,
+	platform: NodeJS.Platform,
+): { names: string[]; message: string } {
+	const names = installableNames(wanted).filter((n) => !installableHere(n, platform))
+	const optional = names.length > 0 && names.every((n) => !requirements.required.includes(n))
+	return { names, message: unavailableMessage(names, optional) }
+}
+
 // ── check ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function emptyResult(state: PreflightState, message = ""): PreflightResult {
@@ -156,6 +218,7 @@ function emptyResult(state: PreflightState, message = ""): PreflightResult {
 		interpreterLabel: "",
 		alternatives: [],
 		installable: [],
+		installUnavailable: "",
 		studioEnvExists: false,
 		message,
 	}
@@ -188,12 +251,16 @@ export async function checkLessonRequirements(
 	const { environments } = await env.kernel.listEnvironments()
 	const studioEnvExists = environments.some((e) => e.source === "aihydro_studio")
 	const alternatives: PreflightResult["alternatives"] = []
-	if (missingRequired.length > 0) {
+	// An environment is offered when it has everything the card is about: the required packages, plus any optional one
+	// a cell has just failed to import. Only environments the workspace did not supply are started, and only after
+	// Python was allowed (the gate above), as for the selected one.
+	if (missingRequired.length > 0 || failedMissing.length > 0) {
+		const needed = [...requirements.required, ...failedMissing]
 		const candidates = environments
 			.filter((e) => e.id !== profile.id && !isWorkspaceDerived(e))
 			.slice(0, MAX_ALTERNATIVE_PROBES)
 		for (const candidate of candidates) {
-			const other = await env.checker.check(targetOf(candidate), requirements.required, { refresh: opts.refresh })
+			const other = await env.checker.check(targetOf(candidate), needed, { refresh: opts.refresh })
 			if (other.checked && other.missing.length === 0) {
 				alternatives.push({ profileId: candidate.id, label: cleanLabel(candidate.label) })
 			}
@@ -205,7 +272,8 @@ export async function checkLessonRequirements(
 		missingOptional,
 		interpreterLabel: cleanLabel(profile.label),
 		alternatives,
-		installable: installableNames([...missingRequired, ...failedMissing]),
+		installable: installableNames([...missingRequired, ...failedMissing]).filter((n) => installableHere(n, env.platform)),
+		installUnavailable: unavailableAmong([...missingRequired, ...failedMissing], requirements, env.platform).message,
 		studioEnvExists,
 		message: "",
 	}
@@ -240,7 +308,7 @@ export function noteCellImportFailure(env: PreflightEnv, artifactId: string, mod
 // ── install ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface InstallResult {
-	status: "ok" | "cancelled" | "offline" | "failed" | "denied" | "busy" | "nothing_to_install"
+	status: "ok" | "cancelled" | "offline" | "unavailable" | "failed" | "denied" | "busy" | "nothing_to_install"
 	message: string
 	restartNeeded: boolean
 	installed: string[]
@@ -297,10 +365,17 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 	if (!g.ok) return none("denied", g.message)
 	// The host recomputes everything: what is missing now in the selected interpreter, and what the lesson declares.
 	const current = await checkLessonRequirements(env, artifactId, { refresh: true })
-	if (current.state !== "missing" || current.installable.length === 0) return none("nothing_to_install")
+	if (current.state !== "missing") return none("nothing_to_install")
+	if (current.installable.length === 0) {
+		return current.installUnavailable ? none("unavailable", current.installUnavailable) : none("nothing_to_install")
+	}
 	const failed = failedCellNames.get(artifactId) ?? new Set<string>()
-	const names = installableNames([...g.requirements.required, ...g.requirements.optional.filter((n) => failed.has(n))])
-	if (names.length === 0) return none("nothing_to_install")
+	const wanted = installableNames([...g.requirements.required, ...g.requirements.optional.filter((n) => failed.has(n))])
+	const names = wanted.filter((n) => installableHere(n, env.platform))
+	if (names.length === 0) {
+		const blocked = unavailableAmong(wanted, g.requirements, env.platform)
+		return blocked.names.length > 0 ? none("unavailable", blocked.message) : none("nothing_to_install")
+	}
 
 	{
 		const venvDir = env.studioDir
@@ -316,6 +391,36 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 			base = searched.found
 			if (!base) return none("failed", noPythonMessage(searched))
 		}
+		// Ask pip first, installing nothing, whether these names can be installed from wheels here at all. A definite no
+		// never reaches the confirmation; an unclear answer (offline, old pip, timeout) changes nothing.
+		const resolve = await ui.withProgress(`Checking that ${joinNames(names)} can be installed`, async (signal) => {
+			// Never run an interpreter at the Studio path that is not a verified virtual environment (the install checks
+			// again); an unverified one simply skips the dry run.
+			if (exists && !(await verifyIsVenv(env.toolsDeps, venvDir, signal))) {
+				return { cancelled: signal.aborted, unresolvable: [] as string[] }
+			}
+			const python = exists ? studioEnvPython(venvDir, env.toolsDeps.platform) : (base?.path ?? "")
+			const check = (subset: string[]) =>
+				checkStudioResolvable(env.toolsDeps, { python, names: subset, signal, env: env.pipEnv() })
+			const all = await check(names)
+			if (all.cancelled) return { cancelled: true, unresolvable: [] as string[] }
+			if (all.verdict !== "unresolvable") return { cancelled: false, unresolvable: [] as string[] }
+			if (names.length === 1) return { cancelled: false, unresolvable: [...names] }
+			// Find which ones: each alone. If every one resolves alone, they only fail together, so none is offered.
+			const alone: string[] = []
+			for (const name of names) {
+				const one = await check([name])
+				if (one.cancelled) return { cancelled: true, unresolvable: [] as string[] }
+				if (one.verdict === "unresolvable") alone.push(name)
+			}
+			return { cancelled: false, unresolvable: alone.length > 0 ? alone : [...names] }
+		})
+		if (resolve.cancelled) return none("cancelled", "Install cancelled.")
+		if (resolve.unresolvable.length > 0) {
+			for (const n of resolve.unresolvable) rememberUnresolvable(n)
+			return none("unavailable", unavailableAmong(wanted, g.requirements, env.platform).message)
+		}
+
 		const message = `Install ${joinNames(names)} into the ${STUDIO_ENV_LABEL}? They download from PyPI into ${where}. Your other Python environments are not changed.${base ? ` The environment is created first with ${base.path} (Python ${base.version}).` : ""}`
 		const detail = [...(base ? [`"${base.path}" -I -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
 		const confirmed = await ui.confirm(message, detail)
@@ -359,6 +464,18 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 			return none(
 				"offline",
 				`Couldn't reach PyPI. Check your connection, or switch to an environment that already has ${joinNames(names)}.`,
+			)
+		}
+		if (outcome.status === "unavailable") {
+			// The dry run could not tell, but the install itself found no wheels. With one name that name is the cause
+			// and is remembered like a dry-run no; with several, which one is not known, so nothing is remembered.
+			if (names.length === 1) {
+				rememberUnresolvable(names[0])
+				return none("unavailable", unavailableAmong(wanted, g.requirements, env.platform).message)
+			}
+			return none(
+				"unavailable",
+				`Some of ${joinNames(names)} can't be installed automatically on this computer. Use an environment that already has them.`,
 			)
 		}
 		if (outcome.status !== "ok") return none("failed", outcome.message || "The install did not finish.")

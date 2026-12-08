@@ -26,6 +26,7 @@ export async function checkLessonRequirements(
 			interpreterLabel: r.interpreterLabel,
 			alternatives: r.alternatives.map((a) => RequirementsAlternative.create({ profileId: a.profileId, label: a.label })),
 			installable: r.installable,
+			installUnavailable: r.installUnavailable,
 			studioEnvExists: r.studioEnvExists,
 			message: r.message,
 		})

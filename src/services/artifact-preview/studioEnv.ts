@@ -6,6 +6,7 @@
  * Everything that touches the machine goes through `ToolsEnvDeps`, so the tests use the same fake as the tools
  * environment and no test runs pip or creates a real environment. Host-neutral: no `vscode` import.
  */
+import * as os from "node:os"
 import * as path from "node:path"
 import { venvPythonPath } from "@shared/aihydro/toolsEnv"
 import {
@@ -13,7 +14,6 @@ import {
 	DEBIAN_VENV_HINT,
 	findBasePython,
 	INSTALL_LOCK_NAME,
-	OFFLINE_PATTERN,
 	type RunResult,
 	tail,
 	type ToolsEnvDeps,
@@ -151,7 +151,90 @@ export function describePipCommand(python: string, names: readonly string[]): st
 	return [`"${python}"`, ...pipInstallArgs(names)].join(" ")
 }
 
-export type PipOutcome = "ok" | "cancelled" | "offline" | "failed"
+/**
+ * The pip arguments of the resolvability check: the install command with `--dry-run` (nothing is installed and the
+ * environment is not changed) and `--ignore-installed` (so a package the interpreter already has does not hide one
+ * that cannot be installed from wheels). Same isolation and wheels-only rule, names after `--`.
+ */
+export function pipResolveArgs(names: readonly string[]): string[] {
+	return [
+		"-I",
+		"-m",
+		"pip",
+		"install",
+		"--dry-run",
+		"--ignore-installed",
+		"--quiet",
+		"--disable-pip-version-check",
+		"--no-input",
+		"--only-binary=:all:",
+		"--",
+		...installableNames(names),
+	]
+}
+
+/** pip could not reach the index (as opposed to reaching it and finding no installable package). */
+const NETWORK_FAILURE =
+	/Max retries exceeded|NewConnectionError|Failed to establish a new connection|Read timed out|Connection reset|Temporary failure in name resolution|Network is unreachable|getaddrinfo|nodename nor servname|Name or service not known|ProxyError|SSLError|Connection refused/i
+/** pip reached the index and found no wheel set that installs these names on this system. */
+const NO_INSTALLABLE_DISTRIBUTION = /ResolutionImpossible|No matching distribution found|Could not find a version that satisfies/i
+
+export type PipFailureKind = "unavailable" | "offline" | "other"
+
+/**
+ * Why a pip install (or its dry run) failed. "unavailable" only when pip's own words say no installable distribution
+ * exists and nothing says the index was unreachable; a dependency conflict (`ResolutionImpossible`) needs the index, so
+ * it is "unavailable" even when a request was retried on the way.
+ */
+export function classifyPipFailure(stdout: string, stderr: string): PipFailureKind {
+	const text = `${stderr}\n${stdout}`
+	if (/ResolutionImpossible/i.test(text)) return "unavailable"
+	if (NETWORK_FAILURE.test(text)) return "offline"
+	if (NO_INSTALLABLE_DISTRIBUTION.test(text)) return "unavailable"
+	return "other"
+}
+
+export type Resolvability = "resolvable" | "unresolvable" | "unknown"
+
+/**
+ * Ask pip, without installing anything, whether `names` can be installed from wheels by `python`. Only a definite
+ * "no installable distribution" is "unresolvable"; an unreachable index, an old pip without `--dry-run`, a timeout or
+ * anything else is "unknown", and the caller goes on as if it had not asked.
+ */
+export async function checkStudioResolvable(
+	deps: ToolsEnvDeps,
+	opts: {
+		python: string
+		names: readonly string[]
+		signal?: AbortSignal
+		env?: NodeJS.ProcessEnv
+		cwd?: string
+		timeoutMs?: number
+	},
+): Promise<{ verdict: Resolvability; cancelled: boolean }> {
+	const names = installableNames(opts.names)
+	if (names.length === 0) return { verdict: "unknown", cancelled: false }
+	const args = pipResolveArgs(names)
+	deps.log(`$ "${opts.python}" ${args.join(" ")}`)
+	const result = await deps.run(opts.python, args, {
+		signal: opts.signal,
+		timeoutMs: opts.timeoutMs ?? 120_000,
+		// Never the workspace: `-I` already keeps the cwd off sys.path, and pip writes nothing there.
+		cwd: opts.cwd ?? os.tmpdir(),
+		env: opts.env,
+		killTree: true,
+		onLine: (l) => deps.log(l),
+	})
+	if (opts.signal?.aborted || result.aborted) return { verdict: "unknown", cancelled: true }
+	if (result.exitCode === 0) return { verdict: "resolvable", cancelled: false }
+	if (result.timedOut || result.spawnError || result.exitCode === null) return { verdict: "unknown", cancelled: false }
+	return {
+		verdict: classifyPipFailure(result.stdout, result.stderr) === "unavailable" ? "unresolvable" : "unknown",
+		cancelled: false,
+	}
+}
+
+export type PipOutcome = "ok" | "cancelled" | "offline" | "unavailable" | "failed"
 
 /** Run pip in the verified Studio environment. The only pip invocation Studio makes. */
 export async function runStudioPip(
@@ -179,8 +262,8 @@ export async function runStudioPip(
 	if (opts.signal?.aborted || result.aborted) return { outcome: "cancelled", message: "Install cancelled.", result }
 	if (result.exitCode === 0) return { outcome: "ok", message: "", result }
 	if (result.timedOut) return { outcome: "failed", message: "The install took too long and was stopped.", result }
-	if (OFFLINE_PATTERN.test(result.stderr) || OFFLINE_PATTERN.test(result.stdout)) {
-		return { outcome: "offline", message: "", result }
-	}
+	const kind = classifyPipFailure(result.stdout, result.stderr)
+	if (kind === "offline") return { outcome: "offline", message: "", result }
+	if (kind === "unavailable") return { outcome: "unavailable", message: "", result }
 	return { outcome: "failed", message: tail(result.stderr, 4) || result.spawnError || "pip failed.", result }
 }
