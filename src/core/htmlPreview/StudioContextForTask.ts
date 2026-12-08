@@ -1,6 +1,8 @@
 import type { Controller } from "@core/controller"
 import { findStudioRefs, isStudioId, type StudioRef } from "@shared/studio/studioRef"
 import { randomBytes } from "crypto"
+import { getEnvironmentFacts } from "@/services/artifact-preview/lessonPreflight"
+import { isValidRequirementName } from "@/services/artifact-preview/lessonRequirements"
 import type { PreviewCellRegistryEntry } from "@/services/htmlPreview/PreviewSessionService"
 
 /** Hard cap on the whole block, fences included. */
@@ -31,6 +33,8 @@ export interface StudioContextInput {
 	courseId?: string
 	/** The cell asked about, if the turn named one. */
 	focus?: StudioCellFacts
+	/** What the host's package check found in the selected interpreter (validated names and a short label only). */
+	environment?: { interpreterLabel: string; missingRequired: readonly string[]; missingOptional: readonly string[] }
 	/** Every cell of the module: ids and status only. */
 	cells: ReadonlyArray<Pick<StudioCellFacts, "cellId" | "status">>
 }
@@ -103,6 +107,10 @@ export function codeWindow(source: string, errorLine: number | undefined, maxCha
 	return { note: `${note}${errorLine ? `, error line ${errorLine}` : ""}`, text }
 }
 
+/** The one sentence about the environment that is an instruction (host-authored, so it is outside the data fence). */
+export const ENVIRONMENT_NOTE =
+	"The learner can install these from the card in AI-Hydro Studio. Do not run pip for them and do not edit the lesson."
+
 function id(value: string): string {
 	return isStudioId(value) ? value : "(invalid id)"
 }
@@ -150,7 +158,22 @@ function build(
 			)
 		}
 	}
+	const env = input.environment
+	if (env) {
+		const required = env.missingRequired.filter(isValidRequirementName)
+		const optional = env.missingOptional.filter(isValidRequirementName)
+		if (required.length > 0 || optional.length > 0) {
+			const label = clean(env.interpreterLabel).replace(/\s+/g, " ").trim().slice(0, 80)
+			lines.push(
+				`environment: ${label || "(unnamed)"}; missing required: ${required.join(", ") || "none"}; missing optional: ${optional.join(", ") || "none"}`,
+			)
+		}
+	}
 	lines.push(close)
+	if (env && (env.missingRequired.some(isValidRequirementName) || env.missingOptional.some(isValidRequirementName))) {
+		// Written by the host, not taken from the lesson: it sits outside the data fence.
+		lines.push(ENVIRONMENT_NOTE)
+	}
 	return lines.join("\n")
 }
 
@@ -270,6 +293,7 @@ export function studioContextForEnvironmentDetails(
 		nonce: state.studioNonce,
 		moduleId,
 		courseId: focusRef?.course_id,
+		environment: getEnvironmentFacts(moduleId),
 		focus: focusCell ? toCellFacts(focusCell) : undefined,
 		cells: snapshot.cells.map((c) => ({ cellId: c.cellId, status: c.lastStatus })),
 	})

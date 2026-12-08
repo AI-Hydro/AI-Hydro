@@ -21,9 +21,7 @@ const generic: AiHydroToolSpec = {
   </div>
   Optional: <script type="application/vnd.aihydro.cell+json">{"id":"cell-001","language":"python"}</script>
   Users run cells from the AI-Hydro Studio toolbar (Run Cell, Run All, Restart & Run All). Each artifact has its own kernel session.
-- Python environment: user picks a kernel in the AI-Hydro Studio toolbar (VS Code interpreter, .venv, or .aihydro/venv). To add a hydro stack, create a venv with execute_command:
-  python3 -m venv .aihydro/venv && .aihydro/venv/bin/pip install numpy pandas rasterio matplotlib
-  Then click "↻ env" in the preview toolbar to refresh environments.`,
+- Python environment: the learner picks a kernel in the AI-Hydro Studio toolbar. If a lesson needs a package the selected environment lacks, Studio shows the learner a card with a one-click install into a private AI-Hydro environment. Do not run pip or create a virtual environment for it, and do not edit the lesson to work around a missing package. Click "↻ env" in the preview toolbar to refresh the environment list.`,
 	contextRequirements: () => true,
 	parameters: [
 		{

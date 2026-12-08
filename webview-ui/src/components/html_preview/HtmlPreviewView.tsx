@@ -3,8 +3,11 @@ import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
 import {
 	ArtifactCodeLanguage,
 	type ArtifactKernelInfoResponse,
+	CheckLessonRequirementsRequest,
+	type CheckLessonRequirementsResponse,
 	GetArtifactKernelInfoRequest,
 	type HtmlPreviewItem,
+	InstallLessonRequirementsRequest,
 	InterruptArtifactKernelRequest,
 	NotifyParamChangedRequest,
 	ProbePythonEnvironmentRequest,
@@ -33,6 +36,7 @@ import {
 	STATIC_SCENE3D_NOTICE_SCRIPT,
 	usesAihydroDesignSystem,
 } from "./aihydroCellBridge"
+import { RequirementsCard } from "./RequirementsCard"
 import { applyArtifactBaseHref, FRAGMENT_NAV_GUARD_SCRIPT } from "./artifactBaseHref"
 import { CourseHeader } from "./CourseHeader"
 import { chrome } from "./chromeTheme"
@@ -494,6 +498,14 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 	// value captured by an older render.
 	const activeProfileIdRef = useRef("")
 	const kernelInfoRequestSeq = useRef(0)
+	// The package check for the open lesson, as the host answered it. The webview never names a package or an
+	// environment: it shows what the host says and asks the host to act on the open document only.
+	const [requirements, setRequirements] = useState<CheckLessonRequirementsResponse | null>(null)
+	const [failedCell, setFailedCell] = useState<{ cellId: string; names: string[] } | null>(null)
+	const [requirementsDismissed, setRequirementsDismissed] = useState("")
+	const [installing, setInstalling] = useState(false)
+	const [installNotice, setInstallNotice] = useState("")
+	const requirementsSeq = useRef(0)
 	const selectProfile = useCallback((profileId: string) => {
 		activeProfileIdRef.current = profileId
 		setActiveProfileId(profileId)
@@ -824,6 +836,41 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		return () => window.removeEventListener("message", onMessage)
 	}, [])
 
+	const refreshRequirements = useCallback(
+		async (refresh = false) => {
+			const seq = ++requirementsSeq.current
+			if (!item?.id || !canExecute) {
+				setRequirements(null)
+				return
+			}
+			try {
+				const response = await HtmlPreviewServiceClient.checkLessonRequirements(
+					CheckLessonRequirementsRequest.create({ artifactId: item.id, refresh }),
+				)
+				if (seq === requirementsSeq.current) {
+					setRequirements(response)
+				}
+			} catch (err) {
+				console.error("[HtmlPreviewView] Failed to check lesson packages:", err)
+			}
+		},
+		[item?.id, canExecute],
+	)
+
+	// Check on open, when the interpreter or the lesson changes, and on refresh. A new lesson starts clean.
+	useEffect(() => {
+		setFailedCell(null)
+		setInstallNotice("")
+	}, [item?.id, item?.contentHash])
+	useEffect(() => {
+		void refreshRequirements(loadAt > 0)
+	}, [refreshRequirements, activeProfileId, item?.contentHash, loadAt])
+	useEffect(() => {
+		if (requirements?.state === "ok") {
+			setFailedCell(null)
+		}
+	}, [requirements])
+
 	const postCommandToIframe = useCallback(
 		(command: string, extra?: Record<string, unknown>) => {
 			postResultToIframe({ type: "artifact/command", command, ...extra })
@@ -931,6 +978,10 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 						cellId: response.cellId || runCellId || "",
 					})
 					void refreshKernelInfo()
+					if (response.missingRequirements?.length > 0) {
+						setFailedCell({ cellId: response.cellId || runCellId || "", names: response.missingRequirements })
+						void refreshRequirements(true)
+					}
 				} catch (err) {
 					postResultToIframe({
 						type: "artifact/runCodeResult",
@@ -943,7 +994,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 				}
 			}
 		},
-		[canExecute, item?.id, postResultToIframe, refreshKernelInfo],
+		[canExecute, item?.id, postResultToIframe, refreshKernelInfo, refreshRequirements],
 	)
 
 	const handleProfileChange = useCallback(
@@ -958,6 +1009,26 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 		},
 		[refreshKernelState, selectProfile],
 	)
+
+	const handleInstallRequirements = useCallback(async () => {
+		if (!item?.id || installing) {
+			return
+		}
+		setInstalling(true)
+		setInstallNotice("")
+		try {
+			const response = await HtmlPreviewServiceClient.installLessonRequirements(
+				InstallLessonRequirementsRequest.create({ artifactId: item.id }),
+			)
+			setInstallNotice(response.message)
+			await refreshKernelState()
+			await refreshRequirements(true)
+		} catch (err) {
+			setInstallNotice(err instanceof Error ? err.message : "The install could not start.")
+		} finally {
+			setInstalling(false)
+		}
+	}, [item?.id, installing, refreshKernelState, refreshRequirements])
 
 	const handleProbeEnvironment = useCallback(async () => {
 		if (!item?.id) {
@@ -1651,6 +1722,36 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 					trust={trust}
 				/>
 			)}
+			{item &&
+				canExecute &&
+				requirements?.state === "missing" &&
+				requirementsDismissed !== `${item.id}|${requirements.interpreterLabel}` &&
+				(requirements.missingRequired.length > 0 || failedCell !== null) && (
+					<RequirementsCard
+						installing={installing}
+						model={{
+							missingRequired: requirements.missingRequired,
+							interpreterLabel: requirements.interpreterLabel,
+							alternatives: requirements.alternatives,
+							installable: requirements.installable,
+							failedCell: failedCell ?? undefined,
+						}}
+						notice={installNotice}
+						onDismiss={() => setRequirementsDismissed(`${item.id}|${requirements.interpreterLabel}`)}
+						onExplain={
+							failedCell && isStudioId(failedCell.cellId)
+								? () => {
+										if (!askStagedRef.current) {
+											askStagedRef.current = true
+											setPendingAsk({ cellId: failedCell.cellId, mode: "explain" })
+										}
+									}
+								: undefined
+						}
+						onInstall={() => void handleInstallRequirements()}
+						onUseEnvironment={(profileId) => void handleProfileChange(profileId)}
+					/>
+				)}
 			{pendingAgentPrompt !== null && canExecute && (
 				<AgentHandoffPrompt
 					onDismiss={() => setPendingAgentPrompt(null)}
