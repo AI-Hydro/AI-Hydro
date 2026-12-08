@@ -118,7 +118,8 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		pythonPreapproved: (covered) => h.state.approved || (covered && h.state.gate === "covered"),
 		toolsDeps: machine.deps,
 		studioDir: STUDIO_DIR,
-		pythonCandidates: () => ["python3"],
+		pythonCandidates: async () => ["python3"],
+		pythonSearch: { isWorkspaceBound: () => false, realpath: async (p) => p },
 		pipEnv: () => ({ SCRUBBED: "1" }),
 		displayPath: (p) => p.replace("/home/u", "~"),
 	}
@@ -422,11 +423,19 @@ describe("lesson preflight (S3, S5, S6)", () => {
 
 		it("says so when no Python can create the environment, before asking", async () => {
 			const h = harness()
-			h.env.pythonCandidates = () => ["nothing"]
+			h.env.pythonCandidates = async () => ["nothing"]
 			const u = ui(true)
 			const r = await installLessonRequirements(h.env, u, "a1")
 			expect(r.status).to.equal("failed")
 			expect(u.confirms).to.have.length(0)
+		})
+
+		it("the confirmation shows the absolute base interpreter, not a bare name", async () => {
+			const h = harness()
+			const u = ui(false)
+			await installLessonRequirements(h.env, u, "a1")
+			expect(u.confirms[0].message).to.contain("created first with /usr/bin/python3 (Python 3.12.1)")
+			expect(u.confirms[0].detail).to.contain('"/usr/bin/python3" -m venv')
 		})
 
 		it("an existing environment is not described as being created", async () => {

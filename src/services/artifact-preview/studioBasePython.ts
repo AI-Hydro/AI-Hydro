@@ -203,3 +203,10 @@ export function noPythonMessage(r: StudioPythonResult): string {
 	parts.push("Install Python 3.10 or newer, or set aihydro.tools.pythonPath to one.")
 	return parts.join(" ")
 }
+
+/** The user-level value of a setting from `inspect()`; workspace and folder values are never read. */
+export function userScopeValue(
+	inspected: { globalValue?: string; workspaceValue?: string; workspaceFolderValue?: string } | undefined,
+): string | undefined {
+	return inspected?.globalValue
+}

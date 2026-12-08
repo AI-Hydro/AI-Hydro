@@ -7,7 +7,7 @@ import { type InstallEnv, type PreflightEnv } from "@/services/artifact-preview/
 import { RequirementsChecker } from "@/services/artifact-preview/requirementsCheck"
 import { scrubKernelEnv } from "@/services/artifact-preview/scrubKernelEnv"
 import { isInsideAnyFolder } from "@/services/artifact-preview/discoverPythonEnvironments"
-import { studioPythonCandidates } from "@/services/artifact-preview/studioBasePython"
+import { studioPythonCandidates, userScopeValue } from "@/services/artifact-preview/studioBasePython"
 import { studioEnvDir } from "@/services/artifact-preview/studioEnv"
 import * as vscode from "vscode"
 import type { Controller } from ".."
@@ -49,17 +49,17 @@ export function getInstallEnv(controller: Controller): InstallEnv {
 		toolsDeps,
 		studioDir: studioEnvDir(),
 		// Machine/user-level settings only (inspect().globalValue for the Python extension's setting); never workspace values.
-		pythonCandidates: () =>
-			studioPythonCandidates(toolsDeps, {
-				toolsPythonPath: vscode.workspace.getConfiguration("aihydro.tools").inspect<string>("pythonPath")?.globalValue,
-				htmlPreviewInterpreter: vscode.workspace
-					.getConfiguration("aihydro.htmlPreview")
-					.inspect<string>("pythonInterpreter")?.globalValue,
-				userDefaultInterpreter: vscode.workspace.getConfiguration("python").inspect<string>("defaultInterpreterPath")
-					?.globalValue,
+		pythonCandidates: () => {
+			const setting = (section: string, key: string) =>
+				userScopeValue(vscode.workspace.getConfiguration(section).inspect<string>(key))
+			return studioPythonCandidates(toolsDeps, {
+				toolsPythonPath: setting("aihydro.tools", "pythonPath"),
+				htmlPreviewInterpreter: setting("aihydro.htmlPreview", "pythonInterpreter"),
+				userDefaultInterpreter: setting("python", "defaultInterpreterPath"),
 				home,
 				localAppData: process.env.LOCALAPPDATA,
-			}),
+			})
+		},
 		pythonSearch: {
 			isWorkspaceBound: (p) => isInsideAnyFolder(p, workspaceFolders()),
 			realpath: async (p) => fs.promises.realpath(p),
