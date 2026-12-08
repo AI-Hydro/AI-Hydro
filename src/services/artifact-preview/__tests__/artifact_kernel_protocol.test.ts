@@ -95,6 +95,21 @@ describe("artifact_kernel_runner.py protocol", function () {
 	})
 	afterEach(() => kernel?.stop())
 
+	describe("missing module (package check)", () => {
+		it("names a top-level module that is absent, and nothing else", async () => {
+			kernel = new Kernel()
+			const missing = await kernel.exec("m1", "import no_such_pkg_for_preflight")
+			expect(missing.status).to.equal("error")
+			expect(missing.missing_module).to.equal("no_such_pkg_for_preflight")
+			// A missing submodule of a package that exists is not a missing package.
+			const sub = await kernel.exec("m2", "import json.no_such_submodule")
+			expect(sub.status).to.equal("error")
+			expect(sub.missing_module).to.equal("")
+			const ok = await kernel.exec("m3", "x = 1")
+			expect(ok.missing_module).to.equal("")
+		})
+	})
+
 	describe("interrupt", () => {
 		it("stops a sleeping cell promptly, keeps variables, and does not leak the protocol into output", async () => {
 			kernel = new Kernel()

@@ -1,0 +1,145 @@
+import { expect } from "chai"
+import { describe, it } from "mocha"
+import { describePipCommand, ensureStudioEnv, installableNames, pipInstallArgs, runStudioPip, studioEnvDir } from "../studioEnv"
+import { createFakeStudioMachine, STUDIO_DIR, STUDIO_PY } from "./studioEnvFake"
+
+const opts = { venvDir: STUDIO_DIR, pythonCandidates: ["python3"] }
+
+describe("Studio environment (S4, S5)", () => {
+	it("lives under the AI-Hydro home (AIHYDRO_HOME respected)", () => {
+		expect(studioEnvDir("/tmp/h")).to.equal("/tmp/h/venvs/studio")
+	})
+
+	describe("pip arguments (A5)", () => {
+		it("are isolated, wheels only, and put every name after --", () => {
+			expect(pipInstallArgs(["numpy", "Matplotlib"])).to.deep.equal([
+				"-I",
+				"-m",
+				"pip",
+				"install",
+				"--disable-pip-version-check",
+				"--no-input",
+				"--only-binary=:all:",
+				"--",
+				"numpy",
+				"matplotlib",
+			])
+		})
+		it("drops anything that is not a valid, allowlisted name", () => {
+			expect(installableNames(["-r", "--index-url=x", "requests", "git+https://x/y", "numpy", "numpy", "numpy>=1"])).to.deep.equal(["numpy"])
+			expect(pipInstallArgs(["-r", "evil"]).slice(7)).to.deep.equal(["--"])
+		})
+		it("the command shown to the learner is the argv that runs", () => {
+			expect(describePipCommand(STUDIO_PY, ["numpy", "matplotlib"])).to.equal(
+				`"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
+			)
+		})
+	})
+
+	describe("ensureStudioEnv", () => {
+		it("creates the environment with python -m venv (never --clear) and verifies it", async () => {
+			const m = createFakeStudioMachine()
+			const r = await ensureStudioEnv(m.deps, opts)
+			expect(r).to.deep.equal({ ok: true, python: STUDIO_PY, created: true })
+			const create = m.calls.find((c) => c.args.includes("venv"))
+			expect(create?.command).to.equal("python3")
+			expect(create?.args).to.deep.equal(["-m", "venv", STUDIO_DIR])
+			expect(m.calls.some((c) => c.args.includes("--clear"))).to.equal(false)
+			expect(m.pipCalls()).to.have.length(0)
+		})
+
+		it("adopts an existing virtual environment without creating anything", async () => {
+			const m = createFakeStudioMachine()
+			;[STUDIO_DIR, `${STUDIO_DIR}/pyvenv.cfg`, STUDIO_PY].forEach((f) => m.files.add(f))
+			const r = await ensureStudioEnv(m.deps, opts)
+			expect(r).to.deep.equal({ ok: true, python: STUDIO_PY, created: false })
+			expect(m.calls.some((c) => c.args.includes("venv"))).to.equal(false)
+		})
+
+		it("refuses a directory that is not a virtual environment, and one that lost its interpreter", async () => {
+			const notVenv = createFakeStudioMachine()
+			notVenv.files.add(STUDIO_DIR)
+			notVenv.files.add(`${STUDIO_DIR}/notes.txt`)
+			const a = await ensureStudioEnv(notVenv.deps, opts)
+			expect(a.ok).to.equal(false)
+			expect(!a.ok && a.code).to.equal("NOT_A_VENV")
+			expect(notVenv.calls.some((c) => c.args.includes("venv"))).to.equal(false)
+
+			const broken = createFakeStudioMachine()
+			broken.files.add(STUDIO_DIR)
+			broken.files.add(`${STUDIO_DIR}/pyvenv.cfg`)
+			const b = await ensureStudioEnv(broken.deps, opts)
+			expect(!b.ok && b.code).to.equal("VENV_BROKEN")
+			expect(broken.calls.some((c) => c.args.includes("venv"))).to.equal(false)
+		})
+
+		it("reports a missing Python instead of creating anything", async () => {
+			const m = createFakeStudioMachine()
+			const r = await ensureStudioEnv(m.deps, { ...opts, pythonCandidates: ["nothing"] })
+			expect(!r.ok && r.code).to.equal("NO_PYTHON")
+		})
+	})
+
+	describe("runStudioPip", () => {
+		const venv = (m: ReturnType<typeof createFakeStudioMachine>) =>
+			[STUDIO_DIR, `${STUDIO_DIR}/pyvenv.cfg`, STUDIO_PY].forEach((f) => m.files.add(f))
+
+		it("runs only <studio python> -I -m pip install ... -- names, with cwd the environment directory", async () => {
+			const m = createFakeStudioMachine()
+			venv(m)
+			const env = { ONLY: "this" }
+			const r = await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy", "matplotlib"], env })
+			expect(r.outcome).to.equal("ok")
+			const pip = m.pipCalls()
+			expect(pip).to.have.length(1)
+			expect(pip[0].command).to.equal(STUDIO_PY)
+			expect(pip[0].args.slice(0, 4)).to.deep.equal(["-I", "-m", "pip", "install"])
+			expect(pip[0].args.slice(-3)).to.deep.equal(["--", "numpy", "matplotlib"])
+			expect(pip[0].options?.cwd).to.equal(STUDIO_DIR)
+			expect(pip[0].options?.env).to.equal(env)
+			expect(pip[0].options?.timeoutMs).to.equal(600_000)
+		})
+
+		it("never runs pip in something that is not a verified virtual environment", async () => {
+			const m = createFakeStudioMachine()
+			m.files.add(STUDIO_PY) // an interpreter, but no pyvenv.cfg
+			const r = await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })
+			expect(r.outcome).to.equal("failed")
+			expect(m.pipCalls()).to.have.length(0)
+		})
+
+		it("runs nothing for names that are not allowed", async () => {
+			const m = createFakeStudioMachine()
+			venv(m)
+			const r = await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["requests", "-r"] })
+			expect(r.outcome).to.equal("failed")
+			expect(m.pipCalls()).to.have.length(0)
+		})
+
+		it("maps cancel, offline and failure", async () => {
+			const m = createFakeStudioMachine()
+			venv(m)
+			const ctl = new AbortController()
+			m.pip.onRun = async () => {
+				ctl.abort()
+				return { exitCode: null, stdout: "", stderr: "", aborted: true }
+			}
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"], signal: ctl.signal })).outcome).to.equal("cancelled")
+
+			m.pip.onRun = undefined
+			m.pip.result = { exitCode: 1, stdout: "", stderr: "WARNING: Retrying ... NewConnectionError\nTemporary failure in name resolution" }
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })).outcome).to.equal("offline")
+
+			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: No matching distribution found for manim" }
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["manim"] })).outcome).to.equal("offline")
+
+			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: something else broke" }
+			const failed = await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })
+			expect(failed.outcome).to.equal("failed")
+			expect(failed.message).to.contain("something else broke")
+
+			m.pip.result = { exitCode: null, stdout: "", stderr: "", timedOut: true }
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })).outcome).to.equal("failed")
+		})
+	})
+})
