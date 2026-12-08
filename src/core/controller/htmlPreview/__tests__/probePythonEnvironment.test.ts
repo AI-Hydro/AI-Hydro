@@ -15,7 +15,10 @@ describe("probePythonEnvironment", () => {
 			getArtifactPreviewService: () => ({ canExecute: () => false }),
 			getArtifactKernelService: getKernel,
 		} as unknown as Controller
-		const result = await probePythonEnvironment(controller, ProbePythonEnvironmentRequest.create({ artifactId: "a1", profileId: "p1" }))
+		const result = await probePythonEnvironment(
+			controller,
+			ProbePythonEnvironmentRequest.create({ artifactId: "a1", profileId: "p1" }),
+		)
 		expect(result.status).to.equal("denied")
 		expect(getKernel.called).to.equal(false)
 	})

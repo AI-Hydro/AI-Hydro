@@ -184,7 +184,17 @@ describe("runArtifactCode", () => {
 			failWith("matplotlib")
 			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
 			html = lesson({ python: ["matplotlib"] })
-			executeStub.resolves({ stdout: "", stderr: "", status: "ok", error: "", resultRepr: "", imagesPngBase64: [], videosMp4Base64: [], truncated: false, missingModule: "matplotlib" })
+			executeStub.resolves({
+				stdout: "",
+				stderr: "",
+				status: "ok",
+				error: "",
+				resultRepr: "",
+				imagesPngBase64: [],
+				videosMp4Base64: [],
+				truncated: false,
+				missingModule: "matplotlib",
+			})
 			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
 		})
 	})
