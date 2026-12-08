@@ -781,7 +781,7 @@ describe("HtmlPreviewView kernel picker (host selection is the single source of 
 		}
 	})
 
-	it("restart and interrupt act on the selected profile too", async () => {
+	it("restart acts on the selected profile too", async () => {
 		installHost()
 		render(<HtmlPreviewView item={trustedAllowedItem} />)
 		await vi.waitFor(() => {
