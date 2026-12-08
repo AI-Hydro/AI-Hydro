@@ -11,7 +11,7 @@
  */
 import type { MarketplaceRunGate } from "@/core/controller/htmlPreview/marketplaceConsent"
 import type { ToolsEnvDeps } from "@/core/mcp/toolsEnv/managedVenv"
-import { findBasePython, INSTALL_LOCK_NAME, verifyIsVenv } from "@/core/mcp/toolsEnv/managedVenv"
+import { INSTALL_LOCK_NAME, verifyIsVenv } from "@/core/mcp/toolsEnv/managedVenv"
 import type { ArtifactRef } from "./ArtifactPreviewService"
 import { isWorkspaceDerived } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
@@ -25,6 +25,7 @@ import {
 	readLessonRequirements,
 } from "./lessonRequirements"
 import type { CheckTarget, RequirementsChecker } from "./requirementsCheck"
+import { findStudioBasePython, noPythonMessage, type StudioPythonSearch } from "./studioBasePython"
 import {
 	checkStudioResolvable,
 	describePipCommand,
@@ -324,7 +325,10 @@ export interface InstallEnv extends PreflightEnv {
 	toolsDeps: ToolsEnvDeps
 	/** Where the Studio environment lives (`<aihydro_home>/venvs/studio`). */
 	studioDir: string
-	pythonCandidates(): string[]
+	/** Base-interpreter candidates for creating the Studio environment, in priority order (machine/user settings and fixed locations only). */
+	pythonCandidates(): Promise<string[]>
+	/** Rejects workspace-supplied interpreters and resolves real paths. */
+	pythonSearch: StudioPythonSearch
 	/** Environment for the pip child: the kernel's scrubbed environment without PYTHONPATH/PYTHONHOME. */
 	pipEnv(): NodeJS.ProcessEnv
 	/** The learner-facing form of a path, with the home directory shown as `~`. */
@@ -380,14 +384,12 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 		const where = env.displayPath(venvDir)
 		// When the environment does not exist yet, say which Python will create it and how, before asking.
 		let base: { path: string; version: string } | undefined
+		let candidates: string[] = []
 		if (!exists) {
-			base = await findBasePython(env.toolsDeps, env.pythonCandidates())
-			if (!base) {
-				return none(
-					"failed",
-					"No Python 3.10 or newer was found to create the environment. Install Python, or set aihydro.tools.pythonPath.",
-				)
-			}
+			candidates = await env.pythonCandidates()
+			const searched = await findStudioBasePython(env.toolsDeps, candidates, env.pythonSearch)
+			base = searched.found
+			if (!base) return none("failed", noPythonMessage(searched))
 		}
 		// Ask pip first, installing nothing, whether these names can be installed from wheels here at all. A definite no
 		// never reaches the confirmation; an unclear answer (offline, old pip, timeout) changes nothing.
@@ -420,7 +422,7 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 		}
 
 		const message = `Install ${joinNames(names)} into the ${STUDIO_ENV_LABEL}? They download from PyPI into ${where}. Your other Python environments are not changed.${base ? ` The environment is created first with ${base.path} (Python ${base.version}).` : ""}`
-		const detail = [...(base ? [`"${base.path}" -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
+		const detail = [...(base ? [`"${base.path}" -I -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
 		const confirmed = await ui.confirm(message, detail)
 		if (!confirmed) return none("cancelled", "Nothing was installed.")
 
@@ -437,7 +439,8 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 			try {
 				const ensured = await ensureStudioEnv(env.toolsDeps, {
 					venvDir,
-					pythonCandidates: env.pythonCandidates(),
+					pythonCandidates: candidates,
+					pythonSearch: env.pythonSearch,
 					basePython: base,
 					signal,
 					onStep: step,

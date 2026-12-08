@@ -20,6 +20,7 @@ import {
 	verifyIsVenv,
 } from "@/core/mcp/toolsEnv/managedVenv"
 import { aihydroHome } from "@/shared/aihydro/aihydroHome"
+import { findStudioBasePython, noPythonMessage, type StudioPythonSearch } from "./studioBasePython"
 import { isInstallable, isValidRequirementName, normalizeRequirementName } from "./lessonRequirements"
 
 export const STUDIO_ENV_LABEL = "AI-Hydro Studio environment"
@@ -49,6 +50,8 @@ export async function ensureStudioEnv(
 		pythonCandidates: string[]
 		/** A base interpreter already found (and shown to the learner); skips the search. */
 		basePython?: { path: string; version: string }
+		/** When given, the base interpreter is searched with the Studio rules (outside the workspace, absolute path). */
+		pythonSearch?: StudioPythonSearch
 		signal?: AbortSignal
 		onStep?: (step: string) => void
 	},
@@ -87,15 +90,18 @@ export async function ensureStudioEnv(
 		}
 	}
 	opts.onStep?.("Looking for Python 3.10 or newer")
-	const found = opts.basePython ?? (await findBasePython(deps, opts.pythonCandidates, opts.signal))
+	let found = opts.basePython
+	let noPython = "No Python 3.10 or newer was found to create the environment. Install Python, or set aihydro.tools.pythonPath."
+	if (!found && opts.pythonSearch) {
+		const searched = await findStudioBasePython(deps, opts.pythonCandidates, opts.pythonSearch, opts.signal)
+		found = searched.found
+		noPython = noPythonMessage(searched)
+	} else if (!found) {
+		found = await findBasePython(deps, opts.pythonCandidates, opts.signal)
+	}
 	if (opts.signal?.aborted) return { ok: false, code: "CANCELLED", message: "Install cancelled." }
 	if (!found) {
-		return {
-			ok: false,
-			code: "NO_PYTHON",
-			message:
-				"No Python 3.10 or newer was found to create the environment. Install Python, or set aihydro.tools.pythonPath.",
-		}
+		return { ok: false, code: "NO_PYTHON", message: noPython }
 	}
 	opts.onStep?.("Creating the AI-Hydro Studio environment")
 	const created = await createVirtualEnv(deps, found.path, venvDir, { signal: opts.signal, killTree: true })

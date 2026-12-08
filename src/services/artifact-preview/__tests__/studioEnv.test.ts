@@ -56,9 +56,18 @@ describe("Studio environment (S4, S5)", () => {
 			expect(r).to.deep.equal({ ok: true, python: STUDIO_PY, created: true })
 			const create = m.calls.find((c) => c.args.includes("venv"))
 			expect(create?.command).to.equal("python3")
-			expect(create?.args).to.deep.equal(["-m", "venv", STUDIO_DIR])
+			expect(create?.args).to.deep.equal(["-I", "-m", "venv", STUDIO_DIR])
 			expect(m.calls.some((c) => c.args.includes("--clear"))).to.equal(false)
 			expect(m.pipCalls()).to.have.length(0)
+		})
+
+		it("creates the environment isolated, from the parent directory, never the editor's working directory", async () => {
+			const m = createFakeStudioMachine()
+			m.files.add("/home/u/.aihydro")
+			await ensureStudioEnv(m.deps, opts)
+			const create = m.calls.find((c) => c.args.includes("venv"))
+			expect(create?.args[0]).to.equal("-I")
+			expect(create?.options?.cwd).to.equal("/home/u/.aihydro")
 		})
 
 		it("starts venv creation as a killable tree, and uses a base Python it was given without searching", async () => {

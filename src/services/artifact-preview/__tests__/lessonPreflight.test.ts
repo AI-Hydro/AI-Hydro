@@ -120,7 +120,8 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		pythonPreapproved: (covered) => h.state.approved || (covered && h.state.gate === "covered"),
 		toolsDeps: machine.deps,
 		studioDir: STUDIO_DIR,
-		pythonCandidates: () => ["python3"],
+		pythonCandidates: async () => ["/usr/bin/python3"],
+		pythonSearch: { isWorkspaceBound: () => false, realpath: async (p) => p },
 		pipEnv: () => ({ SCRUBBED: "1" }),
 		displayPath: (p) => p.replace("/home/u", "~"),
 		platform: "linux",
@@ -316,10 +317,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const r = await installLessonRequirements(h.env, u, "a1")
 			expect(r.status).to.equal("cancelled")
 			expect(u.confirms[0].message).to.equal(
-				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first with python3 (Python 3.12.1).",
+				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first with /usr/bin/python3 (Python 3.12.1).",
 			)
 			expect(u.confirms[0].detail).to.equal(
-				`"python3" -m venv "${STUDIO_DIR}"\n"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
+				`"/usr/bin/python3" -I -m venv "${STUDIO_DIR}"\n"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
 			)
 			expect(h.machine.pipCalls()).to.have.length(0)
 			expect(h.machine.calls.some((c) => c.args.includes("venv"))).to.equal(false)
@@ -426,11 +427,19 @@ describe("lesson preflight (S3, S5, S6)", () => {
 
 		it("says so when no Python can create the environment, before asking", async () => {
 			const h = harness()
-			h.env.pythonCandidates = () => ["nothing"]
+			h.env.pythonCandidates = async () => ["nothing"]
 			const u = ui(true)
 			const r = await installLessonRequirements(h.env, u, "a1")
 			expect(r.status).to.equal("failed")
 			expect(u.confirms).to.have.length(0)
+		})
+
+		it("the confirmation shows the absolute base interpreter, not a bare name", async () => {
+			const h = harness()
+			const u = ui(false)
+			await installLessonRequirements(h.env, u, "a1")
+			expect(u.confirms[0].message).to.contain("created first with /usr/bin/python3 (Python 3.12.1)")
+			expect(u.confirms[0].detail).to.contain('"/usr/bin/python3" -I -m venv')
 		})
 
 		it("an existing environment is not described as being created", async () => {
@@ -535,7 +544,7 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			await installLessonRequirements(h.env, u, "a1")
 			const dry = h.machine.dryRunCalls()
 			expect(dry).to.have.length(1)
-			expect(dry[0].command).to.equal("python3") // the base that would create the environment
+			expect(dry[0].command).to.equal("/usr/bin/python3") // the absolute base Python that would create the environment
 			expect(dry[0].args).to.deep.equal([
 				"-I",
 				"-m",

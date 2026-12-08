@@ -17,7 +17,7 @@ describe("managed tools venv lifecycle", () => {
 		expect(r.probe.healthy).to.equal(true)
 		expect(r.probe.version).to.equal("2.8.2")
 		const venvCall = m.calls.find((c) => c.includes("venv"))
-		expect(venvCall).to.deep.equal(["python3", "-m", "venv", VENV])
+		expect(venvCall).to.deep.equal(["python3", "-I", "-m", "venv", VENV])
 		const pip = m.calls.filter((c) => c.includes("pip"))
 		expect(pip).to.have.length(1)
 		expect(pip[0][0]).to.equal(PY) // never the base interpreter
