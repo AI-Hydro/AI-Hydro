@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import * as path from "node:path"
 
-export type PythonEnvironmentSource = "vscode" | "workspace_venv" | "aihydro_venv" | "custom" | "path"
+export type PythonEnvironmentSource = "vscode" | "workspace_venv" | "aihydro_venv" | "custom" | "path" | "aihydro_studio"
 
 export interface KernelProfile {
 	id: string

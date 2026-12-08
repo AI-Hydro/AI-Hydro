@@ -2,6 +2,7 @@ import { execSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import * as vscode from "vscode"
+import { STUDIO_ENV_LABEL, studioEnvDir } from "./studioEnv"
 import { buildKernelProfile, type KernelProfile } from "./KernelProfile"
 
 function venvPythonPath(venvDir: string): string | null {
@@ -46,9 +47,37 @@ function pathOnPath(candidates: string[]): string | null {
 	return null
 }
 
-function isInsideFolder(candidate: string, folder: string): boolean {
-	const relative = path.relative(path.resolve(folder), path.resolve(candidate))
+function realpathOr(p: string): string {
+	try {
+		return fs.realpathSync(p)
+	} catch {
+		return path.resolve(p)
+	}
+}
+
+function isWithin(folder: string, candidate: string): boolean {
+	const relative = path.relative(folder, candidate)
 	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+}
+
+/**
+ * The final path component is never followed: a workspace `.venv/bin/python` is usually a symlink to a base
+ * interpreter outside the workspace, and it is still repository-supplied. The candidate counts as inside when
+ * its lexical path is inside, or when its directory (symlinks resolved) is inside, the folder as written or
+ * as resolved.
+ */
+function isInsideFolder(candidate: string, folder: string): boolean {
+	const folders = [path.resolve(folder), realpathOr(folder)]
+	const candidates = [
+		path.resolve(candidate),
+		path.join(realpathOr(path.dirname(path.resolve(candidate))), path.basename(candidate)),
+	]
+	return folders.some((f) => candidates.some((c) => isWithin(f, c)))
+}
+
+/** Whether a path lies inside any workspace folder (a symlinked directory into the repository counts; the final component is not followed). */
+export function isInsideAnyFolder(candidate: string, folders: readonly string[]): boolean {
+	return folders.some((folder) => isInsideFolder(candidate, folder))
 }
 
 /** Interpreters the repository (workspace) can supply. They run only if the user picks one. */
@@ -76,6 +105,23 @@ export function getWorkspaceKey(): string {
 	return folder?.uri.toString() ?? "__no_workspace__"
 }
 
+/** The Studio environment as a profile, when it exists on this machine. */
+function studioProfile(workspaceKey: string, workspaceFolder: string): KernelProfile | null {
+	const dir = studioEnvDir()
+	const python = venvPythonPath(dir)
+	if (!python) {
+		return null
+	}
+	return buildKernelProfile({
+		workspaceKey,
+		workspaceFolder,
+		interpreterPath: python,
+		label: STUDIO_ENV_LABEL,
+		source: "aihydro_studio",
+		env: { VIRTUAL_ENV: dir },
+	})
+}
+
 /**
  * Discover ranked Python environments for HTML Preview kernels.
  */
@@ -87,6 +133,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 		if (!fallback) {
 			return []
 		}
+		const studio = studioProfile(workspaceKey, process.cwd())
 		return [
 			buildKernelProfile({
 				workspaceKey,
@@ -95,6 +142,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 				label: `PATH: ${path.basename(fallback)}`,
 				source: "path",
 			}),
+			...(studio ? [studio] : []),
 		]
 	}
 
@@ -133,7 +181,8 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	// is repository-controlled, so it is listed as a workspace environment and is never a default.
 	const fromExtension = await tryPythonExtensionInterpreter()
 	if (fromExtension) {
-		if (isInsideFolder(fromExtension, workspaceFolder)) {
+		const allFolders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+		if (isInsideAnyFolder(fromExtension, [workspaceFolder, ...allFolders])) {
 			add(fromExtension, `Workspace (Python extension): ${path.basename(fromExtension)}`, "workspace_venv")
 		} else {
 			add(fromExtension, `VS Code: ${path.basename(fromExtension)}`, "vscode")
@@ -159,7 +208,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	// 4. Agent-created .aihydro/venv
 	const aihydroVenv = venvPythonPath(path.join(workspaceFolder, ".aihydro", "venv"))
 	if (aihydroVenv) {
-		add(aihydroVenv, "AI-Hydro .aihydro/venv", "aihydro_venv", {
+		add(aihydroVenv, "Workspace .aihydro/venv", "aihydro_venv", {
 			VIRTUAL_ENV: path.join(workspaceFolder, ".aihydro", "venv"),
 		})
 	}
@@ -168,6 +217,13 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	const fallback = pathOnPath(["python3", "python"])
 	if (fallback) {
 		add(fallback, `PATH: ${path.basename(fallback)}`, "path")
+	}
+
+	// 6. The private AI-Hydro Studio environment (created only by a confirmed install). Under the user's own
+	// AI-Hydro home, so it is not workspace-derived; it is never a default (see pickDefaultProfile).
+	const studio = studioProfile(workspaceKey, workspaceFolder)
+	if (studio) {
+		add(studio.interpreterPath, studio.label, "aihydro_studio", studio.env)
 	}
 
 	return profiles

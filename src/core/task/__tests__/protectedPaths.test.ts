@@ -57,6 +57,14 @@ describe("protected paths for agent file writes (B3)", () => {
 		expect(isProtectedPath("/work/repo/.git/HEAD", roots)).to.equal(false)
 	})
 
+	it("protects the private Studio Python environment under every AI-Hydro home", () => {
+		for (const aihydroHome of [path.join(home, ".aihydro"), configuredHome]) {
+			expect(isProtectedPath(path.join(aihydroHome, "venvs", "studio", "bin", "python"), roots)).to.equal(true)
+			expect(isProtectedPath(path.join(aihydroHome, "venvs", "studio", "lib", "x.py"), roots)).to.equal(true)
+			expect(isProtectedPath(path.join(aihydroHome, "venvs", "other", "x.py"), roots)).to.equal(false)
+		}
+	})
+
 	it("does not protect ordinary or look-alike paths", () => {
 		expect(isProtectedPath(path.join(home, "project", "src", "a.ts"), roots)).to.equal(false)
 		expect(isProtectedPath(path.join(home, ".sshx", "key"), roots)).to.equal(false)

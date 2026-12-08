@@ -12,8 +12,10 @@ import {
 	pickDefaultProfile,
 } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
+import { clearFailedCellNames } from "./lessonPreflight"
+import { killProcessTree } from "./killProcessTree"
 import { buildSessionKeyForArtifact } from "./kernelSessionKey"
-import { scrubKernelEnv } from "./scrubKernelEnv"
+import { kernelChildEnv } from "./kernelSpawn"
 
 export type ArtifactKernelState = "stopped" | "starting" | "ready" | "busy" | "error"
 
@@ -41,6 +43,8 @@ export interface RunArtifactCodeResult {
 	videosMp4Base64: string[]
 	truncated: boolean
 	provenanceId?: string
+	/** Top-level module a ModuleNotFoundError named in this cell (kernel-reported), or empty. */
+	missingModule?: string
 }
 
 /** One execute() call from arrival until it settles, so Stop can cancel runs that have not started. */
@@ -48,46 +52,6 @@ interface RunTicket {
 	cancelled: boolean
 	started: boolean
 	done: Promise<void>
-}
-
-/**
- * Kill a kernel and anything it spawned (subprocess.Popen children, multiprocessing workers).
- * The returned promise settles once the kill has been carried out (on Windows: when `taskkill`
- * has finished walking the tree), so a caller that must release the kernel's working directory
- * can wait on an explicit signal instead of sleeping.
- */
-function killProcessTree(child: ChildProcessWithoutNullStreams, hard: boolean): Promise<void> {
-	const pid = child.pid
-	try {
-		if (pid !== undefined && process.platform === "win32") {
-			// /T walks the tree, /F because a hung kernel will not honour a polite request.
-			return new Promise<void>((resolve) => {
-				const killer = spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true })
-				killer.on("error", () => {
-					try {
-						child.kill()
-					} catch {
-						// already gone
-					}
-					resolve()
-				})
-				killer.on("close", () => resolve())
-			})
-		}
-		if (pid !== undefined) {
-			// The kernel leads its own process group (spawned detached), so -pid reaches the whole tree.
-			process.kill(-pid, hard ? "SIGKILL" : "SIGTERM")
-			return Promise.resolve()
-		}
-	} catch {
-		// fall through to the single-process kill
-	}
-	try {
-		child.kill(hard ? "SIGKILL" : undefined)
-	} catch {
-		// already gone
-	}
-	return Promise.resolve()
 }
 
 /** Resolves when the child has exited (immediately if it already has). */
@@ -155,16 +119,6 @@ const MAX_OUTPUT_CHARS = 50_000
  */
 export const INTERRUPT_GRACE_MS = 5_000
 
-const PROBE_CODE = `import json, sys
-pkgs = ["numpy", "pandas", "rasterio", "matplotlib"]
-missing = []
-for p in pkgs:
-    try:
-        __import__(p)
-    except ImportError:
-        missing.append(p)
-print(json.dumps({"ok": missing == [], "missing": missing, "python": sys.version}))`
-
 function getRunnerScriptPath(extensionPath: string): string {
 	return path.join(extensionPath, "dist", "services", "artifact-preview", "artifact_kernel_runner.py")
 }
@@ -205,6 +159,11 @@ export class ArtifactKernelService {
 
 	private persistActiveProfile(workspaceKey: string, profileId: string): void {
 		void this.context.globalState.update(this.profileStateKey(workspaceKey), profileId)
+	}
+
+	/** One line in the "AI-Hydro Studio" output channel (the package install writes its progress here). */
+	log(line: string): void {
+		this.outputChannel.appendLine(line)
 	}
 
 	dispose(): void {
@@ -367,6 +326,7 @@ export class ArtifactKernelService {
 			return
 		}
 		session.stopping = true
+		clearFailedCellNames(session.artifactId)
 		this.lostState.delete(sessionKey)
 		if (session.current?.graceTimer) {
 			clearTimeout(session.current.graceTimer)
@@ -646,10 +606,6 @@ export class ArtifactKernelService {
 		return { ...result, error: `Interrupted: the kernel stopped the running cell.\n${result.error}` }
 	}
 
-	async probeEnvironment(artifactId: string, profileId?: string): Promise<RunArtifactCodeResult> {
-		return this.execute(PROBE_CODE, artifactId, profileId, 30_000, "probe")
-	}
-
 	private sessionToInfo(session: KernelSession): ArtifactKernelInfo {
 		return {
 			artifactId: session.artifactId,
@@ -707,7 +663,7 @@ export class ArtifactKernelService {
 		// credential-trusted. See scrubKernelEnv.ts.
 		// AIHYDRO_AGENT_CONTEXT is last so a kernel profile env cannot clear it (AP1, B4): artifact code is
 		// agent-influenced, and the claim-approval CLI refuses to run where the marker is set.
-		const env = { ...scrubKernelEnv(process.env), PYTHONUNBUFFERED: "1", ...profile.env, AIHYDRO_AGENT_CONTEXT: "1" }
+		const env = kernelChildEnv(profile.env)
 		const child = spawn(profile.interpreterPath, [runnerPath], {
 			cwd: profile.cwd,
 			env,
@@ -808,6 +764,7 @@ export class ArtifactKernelService {
 			result_repr?: string
 			images_png_base64?: string[]
 			videos_mp4_base64?: string[]
+			missing_module?: string
 		}
 		try {
 			parsed = JSON.parse(line) as typeof parsed
@@ -840,6 +797,7 @@ export class ArtifactKernelService {
 			imagesPngBase64: Array.isArray(parsed.images_png_base64) ? parsed.images_png_base64 : [],
 			videosMp4Base64: Array.isArray(parsed.videos_mp4_base64) ? parsed.videos_mp4_base64 : [],
 			truncated: outStdout.truncated || outStderr.truncated,
+			missingModule: typeof parsed.missing_module === "string" ? parsed.missing_module : "",
 		})
 	}
 

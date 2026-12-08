@@ -24,6 +24,7 @@ on:
       - "src/test/e2e/utils/**"
       - "src/services/learning-pack/**"
       - "src/services/htmlPreview/**"
+      - "src/services/artifact-preview/**"
       - "src/services/test/**"
       - "webview-ui/src/components/html_preview/**"
       - "webview-ui/package.json"
@@ -218,7 +219,7 @@ jobs:
           xvfb-run -a node scripts/e2e-repeat.mjs
           --runs "$REPEAT" --label "$RUNNER_LABEL-modules" --
           src/test/e2e/studio-modules-course.test.ts
-          --grep '@phase1-modules'
+          --grep '@phase1-modules|@preflight'
 
       - name: Run installed-VSIX Modules-course specs
         if: matrix.runner != 'ubuntu'
@@ -232,7 +233,7 @@ jobs:
           node scripts/e2e-repeat.mjs
           --runs "$REPEAT" --label "$RUNNER_LABEL-modules" --
           src/test/e2e/studio-modules-course.test.ts
-          --grep '@phase1-modules'
+          --grep '@phase1-modules|@preflight'
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

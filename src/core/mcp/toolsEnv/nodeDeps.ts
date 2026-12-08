@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process"
 import * as fs from "fs/promises"
 import * as path from "path"
+import { killProcessTree } from "@/services/artifact-preview/killProcessTree"
 import type { HandshakeResult, RunOptions, RunResult, ToolsEnvDeps } from "./managedVenv"
 
 const MAX_CAPTURE = 256 * 1024
@@ -24,7 +25,18 @@ export function scrubbedEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proce
 }
 
 /** Terminate, then SIGKILL if it has not exited shortly after. */
-function terminate(child: ReturnType<typeof spawn>): void {
+function terminate(child: ReturnType<typeof spawn>, tree = false): void {
+	if (tree) {
+		// The child leads its own process group (posix) or is walked with taskkill /T (Windows): pip's helpers die with it.
+		void killProcessTree(child as Parameters<typeof killProcessTree>[0], false)
+		const hard = setTimeout(() => {
+			if (child.exitCode === null && child.signalCode === null) {
+				void killProcessTree(child as Parameters<typeof killProcessTree>[0], true)
+			}
+		}, FORCE_KILL_MS)
+		hard.unref()
+		return
+	}
 	try {
 		child.kill()
 	} catch {
@@ -65,9 +77,10 @@ export function runProcess(command: string, args: string[], options: RunOptions 
 		try {
 			child = spawn(command, args, {
 				cwd: options.cwd,
-				env: scrubbedEnv(),
+				env: options.env ?? scrubbedEnv(),
 				stdio: ["ignore", "pipe", "pipe"],
 				windowsHide: true,
+				detached: Boolean(options.killTree) && process.platform !== "win32",
 			})
 		} catch (error) {
 			resolve({
@@ -84,7 +97,7 @@ export function runProcess(command: string, args: string[], options: RunOptions 
 		let timedOut = false
 		const outLines = { text: "" }
 		const errLines = { text: "" }
-		const kill = () => terminate(child)
+		const kill = () => terminate(child, options.killTree)
 		const onAbort = () => {
 			aborted = true
 			kill()

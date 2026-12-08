@@ -17,6 +17,10 @@ export interface RunOptions {
 	signal?: AbortSignal
 	timeoutMs?: number
 	cwd?: string
+	/** Child environment; defaults to the process environment without PYTHONPATH/PYTHONHOME. */
+	env?: NodeJS.ProcessEnv
+	/** Start the child in its own process group (own tree on Windows) and kill the whole tree on abort or timeout. */
+	killTree?: boolean
 	/** Called for each output line (stdout and stderr) as it arrives. */
 	onLine?: (line: string) => void
 }
@@ -108,10 +112,10 @@ const TOOLS_IMPORT_SNIPPET = "import importlib.metadata as m, ai_hydro.mcp; prin
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000
 const VENV_CHECK_SNIPPET = "import sys;print(sys.prefix != sys.base_prefix)"
 export const INSTALL_LOCK_NAME = ".install.lock"
-const OFFLINE_PATTERN =
+export const OFFLINE_PATTERN =
 	/Could not find a version that satisfies|No matching distribution|Temporary failure in name resolution|Network is unreachable|Connection (?:refused|reset|timed out|aborted)|getaddrinfo|ProxyError|SSLError|Max retries exceeded|Name or service not known|nodename nor servname/i
 
-function tail(text: string, lines = 6): string {
+export function tail(text: string, lines = 6): string {
 	return text.trim().split(/\r?\n/).slice(-lines).join("\n")
 }
 
@@ -214,6 +218,30 @@ export async function probeToolsEnv(
 	}
 	result.healthy = true
 	return result
+}
+
+export const DEBIAN_VENV_HINT = /ensurepip|python3-venv/i
+
+/**
+ * `<basePython> -m venv [--clear] <dir>`, the one place a virtual environment is created (the tools environment and
+ * the Studio environment both use it). `clear` is only ever passed for the default tools directory after a confirmation.
+ */
+export async function createVirtualEnv(
+	deps: ToolsEnvDeps,
+	basePython: string,
+	venvDir: string,
+	opts: { clear?: boolean; signal?: AbortSignal; killTree?: boolean } = {},
+): Promise<RunResult> {
+	const launcherArgs =
+		basePython
+			.replace(/\.exe$/i, "")
+			.split(/[\\/]/)
+			.pop() === "py"
+			? ["-3"]
+			: []
+	const venvArgs = [...launcherArgs, "-m", "venv", ...(opts.clear ? ["--clear"] : []), venvDir]
+	deps.log(`$ ${basePython} ${venvArgs.join(" ")}`)
+	return deps.run(basePython, venvArgs, { signal: opts.signal, killTree: opts.killTree, onLine: (l) => deps.log(l) })
 }
 
 /** pip may only ever run in a real virtualenv: `pyvenv.cfg` present and the interpreter itself reports a venv. */
@@ -338,21 +366,12 @@ export async function ensureToolsEnv(deps: ToolsEnvDeps, opts: EnsureOptions): P
 				}
 			}
 			opts.onStep?.("Creating the virtual environment")
-			const launcherArgs =
-				basePython
-					.replace(/\.exe$/i, "")
-					.split(/[\\/]/)
-					.pop() === "py"
-					? ["-3"]
-					: []
-			const venvArgs = [...launcherArgs, "-m", "venv", ...(clear ? ["--clear"] : []), opts.venvDir]
-			deps.log(`$ ${basePython} ${venvArgs.join(" ")}`)
-			const created = await deps.run(basePython, venvArgs, { signal: opts.signal, onLine: (l) => deps.log(l) })
+			const created = await createVirtualEnv(deps, basePython, opts.venvDir, { clear, signal: opts.signal })
 			if (opts.signal?.aborted || created.aborted) {
 				return cancelled(probe)
 			}
 			if (created.exitCode !== 0) {
-				const debian = /ensurepip|python3-venv/i.test(created.stderr)
+				const debian = DEBIAN_VENV_HINT.test(created.stderr)
 					? " On Debian or Ubuntu, install the python3-venv package."
 					: ""
 				return fail(

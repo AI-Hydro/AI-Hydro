@@ -35,6 +35,12 @@ const openInstallLearningPackMock = vi.fn().mockResolvedValue({})
 const startPreviewAgentTaskMock = vi.fn().mockResolvedValue({ ok: true })
 const askAboutCellMock = vi.fn().mockResolvedValue({ ok: true, addedToChat: true })
 const setArtifactKernelProfileMock = vi.fn().mockResolvedValue({})
+const checkLessonRequirementsMock = vi
+	.fn()
+	.mockResolvedValue({ state: "not_applicable", missingRequired: [], missingOptional: [], alternatives: [], installable: [] })
+const installLessonRequirementsMock = vi
+	.fn()
+	.mockResolvedValue({ status: "ok", message: "Installed. This lesson now uses the AI-Hydro Studio environment." })
 const probePythonEnvironmentMock = vi.fn().mockResolvedValue({ stdout: '{"ok":true}', status: "ok", stderr: "", error: "" })
 
 vi.mock("../previewBridge", async (importOriginal) => ({
@@ -60,6 +66,8 @@ vi.mock("@/services/grpc-client", () => ({
 		listPythonEnvironments: (...args: unknown[]) => listPythonEnvironmentsMock(...args),
 		setArtifactKernelProfile: (...args: unknown[]) => setArtifactKernelProfileMock(...args),
 		probePythonEnvironment: (...args: unknown[]) => probePythonEnvironmentMock(...args),
+		checkLessonRequirements: (...args: unknown[]) => checkLessonRequirementsMock(...args),
+		installLessonRequirements: (...args: unknown[]) => installLessonRequirementsMock(...args),
 		interruptArtifactKernel: (...args: unknown[]) => interruptArtifactKernelMock(...args),
 	},
 }))
@@ -792,5 +800,95 @@ describe("HtmlPreviewView kernel picker (host selection is the single source of 
 		fireEvent.click(screen.getByText(/restart kernel/i))
 		await vi.waitFor(() => expect(restartArtifactKernelMock).toHaveBeenCalled())
 		expect(restartArtifactKernelMock.mock.calls[0][0].profileId).toBe("profile_A")
+	})
+})
+
+describe("HtmlPreviewView package check", () => {
+	const missing = {
+		state: "missing",
+		missingRequired: ["matplotlib"],
+		missingOptional: [],
+		interpreterLabel: ".venv",
+		alternatives: [{ profileId: "p9", label: "Python 3.12 (VS Code)" }],
+		installable: ["matplotlib"],
+		studioEnvExists: false,
+		message: "",
+	}
+	beforeEach(() => {
+		checkLessonRequirementsMock.mockReset()
+		installLessonRequirementsMock.mockClear()
+	})
+
+	it("shows the card above the lesson when the host says a package is missing, asking only about the open document", async () => {
+		checkLessonRequirementsMock.mockResolvedValue(missing)
+		render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => expect(screen.getByTestId("requirements-card")).toBeInTheDocument())
+		expect(screen.getByTestId("requirements-card-text")).toHaveTextContent(
+			"This lesson needs matplotlib. Your environment (.venv) doesn't have it.",
+		)
+		const req = checkLessonRequirementsMock.mock.calls[0][0]
+		expect(req.artifactId).toBe("html_trusted")
+		expect(Object.keys(req).sort()).toEqual(["artifactId", "refresh"])
+	})
+
+	it("Install sends only the document id and shows the host's message", async () => {
+		checkLessonRequirementsMock.mockResolvedValue(missing)
+		render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => expect(screen.getByTestId("requirements-install")).toBeInTheDocument())
+		fireEvent.click(screen.getByTestId("requirements-install"))
+		await vi.waitFor(() => expect(installLessonRequirementsMock).toHaveBeenCalledOnce())
+		const req = installLessonRequirementsMock.mock.calls[0][0]
+		expect(Object.keys(req)).toEqual(["artifactId"])
+		await vi.waitFor(() =>
+			expect(screen.getByTestId("requirements-notice")).toHaveTextContent(
+				"Installed. This lesson now uses the AI-Hydro Studio environment.",
+			),
+		)
+	})
+
+	it("Dismiss hides the card for this lesson and interpreter", async () => {
+		checkLessonRequirementsMock.mockResolvedValue(missing)
+		render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => expect(screen.getByTestId("requirements-dismiss")).toBeInTheDocument())
+		fireEvent.click(screen.getByTestId("requirements-dismiss"))
+		expect(screen.queryByTestId("requirements-card")).not.toBeInTheDocument()
+	})
+
+	it("shows nothing for a document the host does not check, and nothing for a static one", async () => {
+		checkLessonRequirementsMock.mockResolvedValue({ ...missing, state: "not_applicable" })
+		render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(screen.queryByTestId("requirements-card")).not.toBeInTheDocument()
+		render(<HtmlPreviewView item={inlineItem} />)
+		expect(checkLessonRequirementsMock.mock.calls.every(([r]) => r.artifactId !== "html_test_inline")).toBe(true)
+	})
+
+	it("a cell that failed on a declared package brings the card back with the cell id", async () => {
+		checkLessonRequirementsMock.mockResolvedValue({ ...missing, state: "ok", missingRequired: [] })
+		runArtifactCodeMock.mockResolvedValue({
+			stdout: "",
+			stderr: "",
+			status: "error",
+			error: "ModuleNotFoundError",
+			resultRepr: "",
+			cellId: "lh-filter",
+			missingRequirements: ["matplotlib"],
+		})
+		const { container } = render(<HtmlPreviewView item={trustedAllowedItem} />)
+		await vi.waitFor(() => expect(checkLessonRequirementsMock).toHaveBeenCalled())
+		checkLessonRequirementsMock.mockResolvedValue({ ...missing, missingRequired: [] })
+		const iframe = container.querySelector("iframe") as HTMLIFrameElement
+		postFromIframe(iframe, {
+			source: "aihydro-artifact",
+			type: "artifact/runCode",
+			language: "python",
+			code: "import matplotlib",
+			cellId: "lh-filter",
+		})
+		await vi.waitFor(() =>
+			expect(screen.getByTestId("requirements-card-text")).toHaveTextContent(
+				"Cell lh-filter couldn't find matplotlib. This lesson lists it as a requirement.",
+			),
+		)
 	})
 })

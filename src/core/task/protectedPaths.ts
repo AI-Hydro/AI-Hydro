@@ -10,6 +10,7 @@
  *    installs): Studio trusts a pack module because it is in the pack store, so the agent must not write there
  *    without approval. $AIHYDRO_LEARNING_PACK_ROOT, when set, is protected too. A process running as the same
  *    user (a terminal, another program) can still write these directories; see docs/studio-trust-model.md;
+ *  - $AIHYDRO_HOME/venvs/studio (the private Python environment Studio installs lesson packages into);
  *  - ~/.ssh (signing keys and agent sockets).
  *
  * Pure: everything environmental is passed in, so tests need no VS Code host.
@@ -42,6 +43,8 @@ export function computeProtectedRoots(inputs: ProtectedRootInputs = {}): string[
 		for (const sub of ["approvals", "trust", "registry", "learning-packs", "modules", "courses"]) {
 			roots.push(path.join(base, sub))
 		}
+		// The private Studio Python environment: a package the agent put there would run in the next lesson.
+		roots.push(path.join(base, "venvs", "studio"))
 	}
 	if (inputs.learningPackRoot) {
 		roots.push(path.resolve(inputs.learningPackRoot))

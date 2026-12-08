@@ -11,10 +11,14 @@ describe("runArtifactCode", () => {
 	let allowStub: sinon.SinonStub
 	let trustSource: "learning-pack" | "e2e-fixture" | "unsigned-module" | "document"
 	let executionAllowed: boolean
+	let html = ""
+	let registeredCells: string[] = ["lh-filter"]
 
 	beforeEach(() => {
 		trustSource = "learning-pack"
 		executionAllowed = true
+		html = ""
+		registeredCells = ["lh-filter"]
 		executeStub = sinon.stub().resolves({
 			stdout: "hi\n",
 			stderr: "",
@@ -34,6 +38,7 @@ describe("runArtifactCode", () => {
 					id: "artifact_1",
 					dirFsPath: "/tmp",
 					trustSource,
+					html,
 				}),
 				canExecute: () => executionAllowed && (trustSource === "learning-pack" || trustSource === "e2e-fixture"),
 			})) as unknown as Controller["getArtifactPreviewService"],
@@ -47,6 +52,7 @@ describe("runArtifactCode", () => {
 			resolvePreviewModuleId: (id: string) => (id === "artifact_1" ? "water-balance" : id),
 			previewSessionService: {
 				appendEvent: sinon.stub(),
+				getSnapshot: () => ({ cells: registeredCells.map((cellId) => ({ cellId })) }),
 			} as unknown as Controller["previewSessionService"],
 		}
 	})
@@ -142,6 +148,64 @@ describe("runArtifactCode", () => {
 			const result = await runArtifactCode(mockController as Controller, request())
 			expect(result.status).to.equal("success")
 			expect(executeStub.calledOnce).to.be.true
+		})
+	})
+
+	describe("missing requirements (A7)", () => {
+		const request = () =>
+			RunArtifactCodeRequest.create({
+				artifactId: "artifact_1",
+				language: ArtifactCodeLanguage.ARTIFACT_CODE_LANGUAGE_PYTHON,
+				code: "import matplotlib",
+				cellId: "lh-filter",
+			})
+		const lesson = (requires: unknown) =>
+			`<script type="application/vnd.aihydro.module+json">${JSON.stringify({ requires })}</script>`
+		const failWith = (missingModule: string) =>
+			executeStub.resolves({
+				stdout: "",
+				stderr: "",
+				status: "error",
+				error: "ModuleNotFoundError",
+				resultRepr: "",
+				imagesPngBase64: [],
+				videosMp4Base64: [],
+				truncated: false,
+				missingModule,
+			})
+
+		it("names a module the lesson declares", async () => {
+			html = lesson({ python: ["matplotlib"] })
+			failWith("matplotlib")
+			const result = await runArtifactCode(mockController as Controller, request())
+			expect(result.status).to.equal("error")
+			expect(result.missingRequirements).to.deep.equal(["matplotlib"])
+		})
+
+		it("names nothing for a cell id the host's registry does not know", async () => {
+			html = lesson({ python: ["matplotlib"] })
+			failWith("matplotlib")
+			registeredCells = ["other-cell"]
+			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
+		})
+
+		it("names nothing for a module the lesson does not declare, or for a successful run", async () => {
+			html = lesson({ python: ["numpy"] })
+			failWith("matplotlib")
+			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
+			html = lesson({ python: ["matplotlib"] })
+			executeStub.resolves({
+				stdout: "",
+				stderr: "",
+				status: "ok",
+				error: "",
+				resultRepr: "",
+				imagesPngBase64: [],
+				videosMp4Base64: [],
+				truncated: false,
+				missingModule: "matplotlib",
+			})
+			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
 		})
 	})
 

@@ -52,6 +52,32 @@ export async function resolvePythonExecutionPermission(input: PythonExecutionPer
 	return allowed
 }
 
+/**
+ * The same decision as `resolvePythonExecutionPermission`, without the UI: true only when running Python would be allowed
+ * right now with no prompt (trusted workspace, mode not `never`, and either mode `always`, the course consent, or this
+ * workspace already approved in this session). The package check starts the selected interpreter, so it needs this first.
+ */
+export function isPythonExecutionPreapprovedFor(input: {
+	workspaceTrusted: boolean
+	mode: PythonExecutionMode
+	workspaceKey: string
+	approvedWorkspaceKeys: ReadonlySet<string>
+	coveredByConsent?: boolean
+}): boolean {
+	if (!input.workspaceTrusted || input.mode === "never") return false
+	return input.mode === "always" || Boolean(input.coveredByConsent) || input.approvedWorkspaceKeys.has(input.workspaceKey)
+}
+
+export function isPythonExecutionPreapproved(opts: { coveredByConsent?: boolean } = {}): boolean {
+	return isPythonExecutionPreapprovedFor({
+		workspaceTrusted: vscode.workspace.isTrusted,
+		mode: getPythonExecutionMode(),
+		workspaceKey: workspaceApprovalKey(),
+		approvedWorkspaceKeys,
+		coveredByConsent: opts.coveredByConsent,
+	})
+}
+
 export function getPythonExecutionMode(): PythonExecutionMode {
 	const value = vscode.workspace.getConfiguration("aihydro.htmlPreview").get<string>("pythonExecution", "prompt")
 	if (value === "always" || value === "never") {

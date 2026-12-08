@@ -7,6 +7,8 @@ import { head, MAX_RECORDED_CODE_CHARS, MAX_RECORDED_TRACEBACK_CHARS, tail } fro
 import type { Controller } from ".."
 import { ensurePythonExecutionAllowed } from "./ensurePythonExecutionAllowed"
 import { marketplaceRunGate } from "./marketplaceConsent"
+import { noteCellImportFailure } from "@/services/artifact-preview/lessonPreflight"
+import { getPreflightEnv } from "./preflightHost"
 
 /**
  * Emit a PreviewEvent into the session service.  Non-fatal — never throws.
@@ -28,6 +30,15 @@ function emitPreviewEvent(
 		})
 	} catch {
 		/* non-fatal */
+	}
+}
+
+/** Whether the host's own registry (built from the document's registered cells) knows this cell id. */
+function isRegisteredCell(controller: Controller, moduleId: string, cellId: string): boolean {
+	try {
+		return Boolean(controller.previewSessionService.getSnapshot(moduleId)?.cells.some((c) => c.cellId === cellId))
+	} catch {
+		return false
 	}
 }
 
@@ -147,7 +158,19 @@ export async function runArtifactCode(controller: Controller, request: RunArtifa
 			})
 		}
 
+		// A ModuleNotFoundError for a package this lesson declares: the host (not the webview) names it, so the
+		// card can offer the install. An undeclared module is only the learner's or the lesson's own error.
+		let missingRequirements: string[] = []
+		if (result.status === "error" && result.missingModule && cellId && isRegisteredCell(controller, moduleId, cellId)) {
+			try {
+				missingRequirements = noteCellImportFailure(getPreflightEnv(controller), artifactId, result.missingModule)
+			} catch {
+				missingRequirements = []
+			}
+		}
+
 		return RunArtifactCodeResponse.create({
+			missingRequirements,
 			stdout: result.stdout,
 			stderr: result.stderr,
 			status: protoStatus,

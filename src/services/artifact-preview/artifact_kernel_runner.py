@@ -515,8 +515,9 @@ def _exec_video_code(namespace: dict[str, Any], code: str) -> dict[str, Any]:
     except ImportError:
         result["stderr"] = (
             (result["stderr"] or "")
-            + "\nManim is not installed in this kernel environment. "
-            "Add `manim` (and `ffmpeg`) to .aihydro/venv to render video cells."
+            + "\nManim is not installed in this Python environment. "
+            "Use the card above the lesson to install it into the AI-Hydro Studio environment, "
+            "or choose an environment that has it."
         )
     except Exception as exc:
         result["error"] = _user_traceback(exc)
@@ -529,6 +530,7 @@ def _exec_code(namespace: dict[str, Any], code: str) -> dict[str, Any]:
     stderr_buf = io.StringIO()
     sys.stdout, sys.stderr = stdout_buf, stderr_buf
     error = ""
+    missing_module = ""
     interrupted = False
     result_repr = ""
     del _CELL_IMAGES[:]
@@ -561,6 +563,10 @@ def _exec_code(namespace: dict[str, Any], code: str) -> dict[str, Any]:
             error = _user_traceback(exc)
         except BaseException as exc:  # noqa: BLE001 - SystemExit/GeneratorExit in user code must not kill the kernel
             error = _user_traceback(exc)
+            # Only a top-level module that is itself absent (not a submodule, not a dependency's import) is reported,
+            # so the host can match it against the packages the lesson declares.
+            if isinstance(exc, ModuleNotFoundError) and isinstance(exc.name, str) and exc.name and "." not in exc.name:
+                missing_module = exc.name
         finally:
             sys.stdout, sys.stderr = _REAL_STDOUT, _REAL_STDERR
 
@@ -581,6 +587,7 @@ def _exec_code(namespace: dict[str, Any], code: str) -> dict[str, Any]:
         "error": error,
         "result_repr": result_repr,
         "images_png_base64": images,
+        "missing_module": missing_module,
         "status": "interrupted" if interrupted else ("error" if error else "ok"),
     }
 
