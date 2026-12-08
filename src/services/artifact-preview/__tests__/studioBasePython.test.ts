@@ -234,6 +234,29 @@ describe("Studio base Python (S4)", () => {
 		})
 	})
 
+	describe("Windows Store alias stubs", () => {
+		const stub = "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe"
+		it("are not taken from PATH and never started, and the search stops at the first usable interpreter", async () => {
+			const m = createFakeStudioMachine()
+			m.deps.platform = "win32"
+			const real = "C:\\Python312\\python.exe"
+			;[stub, real, "C:\\Python311\\python.exe"].forEach((f) => m.files.add(f))
+			m.pythons.set(stub, { version: "3.12.0", executable: stub })
+			m.pythons.set(real, { version: "3.12.0", executable: real })
+			m.pythons.set("C:\\Python311\\python.exe", { version: "3.11.0", executable: "C:\\Python311\\python.exe" })
+			const c = await studioPythonCandidates(
+				m.deps,
+				{ home: "C:\\Users\\u", pathEnv: "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Python312" },
+				noWs,
+			)
+			expect(c).to.not.include(stub)
+			const r = await findStudioBasePython(m.deps, [stub, real, "C:\\Python311\\python.exe"], noWs)
+			expect(r.found?.path).to.equal(real)
+			expect(m.calls.map((x) => x.command)).to.deep.equal([real])
+			expect(m.calls[0].options?.timeoutMs).to.equal(8000)
+		})
+	})
+
 	describe("message", () => {
 		it("names the too-old interpreter and how to fix it", () => {
 			const msg = noPythonMessage({

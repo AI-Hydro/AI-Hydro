@@ -48,6 +48,13 @@ export interface StudioPythonResult {
 	workspaceBound: string[]
 }
 
+/** Microsoft Store "app execution alias" stubs live here; they open the Store or hang instead of reporting a version. */
+function isStoreAliasStub(p: string): boolean {
+	return /[\\/]Microsoft[\\/]WindowsApps[\\/]/i.test(p)
+}
+
+const PROBE_TIMEOUT_MS = 8_000
+
 function isBareName(p: string): boolean {
 	return !p.includes("/") && !p.includes("\\")
 }
@@ -80,6 +87,7 @@ async function usablePathDirs(deps: ToolsEnvDeps, pathEnv: string | undefined, s
 	for (const raw of (pathEnv ?? "").split(win ? ";" : ":")) {
 		const dir = raw.trim().replace(/^"(.*)"$/, "$1")
 		if (!dir || !isAbs(dir) || dirs.includes(dir)) continue
+		if (win && isStoreAliasStub(`${dir}\\`)) continue
 		let real = dir
 		try {
 			real = await search.realpath(dir)
@@ -189,6 +197,10 @@ export async function findStudioBasePython(
 			deps.log(`[python] ${candidate}: not an absolute path, not started`)
 			continue
 		}
+		if (isStoreAliasStub(candidate)) {
+			deps.log(`[python] ${candidate}: Microsoft Store alias, skipped`)
+			continue
+		}
 		// Fixed locations that are not there are not worth a process.
 		if (!(await deps.pathExists(candidate))) continue
 		const resolved = await real(candidate)
@@ -201,7 +213,7 @@ export async function findStudioBasePython(
 		seen.add(resolved)
 		const r = await deps.run(candidate, [...launcherArgs(candidate), "-I", "-c", PROBE_SNIPPET], {
 			signal,
-			timeoutMs: 20_000,
+			timeoutMs: PROBE_TIMEOUT_MS,
 		})
 		const [version = "", exe = ""] =
 			r.exitCode === 0
