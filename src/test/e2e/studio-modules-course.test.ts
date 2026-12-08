@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -565,4 +566,87 @@ modulesE2E.describe("Python in marketplace lessons", () => {
 			await expect(cellOutput(flow, CELL[STREAMFLOW]).locator('[data-static-output="prerendered"]')).toHaveCount(0)
 		},
 	)
+})
+
+// ─── package check (preflight) ──────────────────────────────────────────────────────────────────────────
+
+/** A bare virtual environment (no numpy, no matplotlib), made by the stock `python -m venv`: no network, no pip. */
+function makeBareVenv(root: string): string {
+	const base = process.env.AIHYDRO_E2E_PYTHON || (process.platform === "win32" ? "python" : "python3")
+	const dir = path.join(root, "bare-venv")
+	const made = spawnSync(base, ["-m", "venv", "--without-pip", dir], { encoding: "utf8" })
+	if (made.status !== 0) throw new Error(`could not create a bare venv with ${base}: ${made.stderr}`)
+	return path.join(
+		dir,
+		process.platform === "win32" ? "Scripts" : "bin",
+		process.platform === "win32" ? "python.exe" : "python",
+	)
+}
+
+const studioEnvPath = (homeDir: string) => path.join(homeDir, ".aihydro", "venvs", "studio")
+
+modulesE2E(
+	"a lesson that needs packages the environment lacks says so, shows the exact install command, and Cancel changes nothing @preflight",
+	async ({ lifecycle, homeDir, userDataDir }) => {
+		const scratch = mkdtempSync(path.join(os.tmpdir(), "aihydro-preflight-"))
+		try {
+			writeUserSettings(userDataDir, { "aihydro.htmlPreview.pythonInterpreter": makeBareVenv(scratch) })
+			const { page } = await lifecycle.launch()
+			await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (route) => route.abort("blockedbyclient"))
+			await installCourseFromCard(page, homeDir)
+			await allowCode(page, CELL[WATER])
+			// The water-cycle lesson lists no required package, so it shows no card.
+			expect(await framesWith(page, '[data-testid="requirements-card"]')).toBe(0)
+
+			// The next lesson needs numpy and matplotlib, which a bare environment does not have.
+			await completeAndOpenNext(page, READING, 1)
+			const shell = await currentShell(page)
+			const card = shell.getByTestId("requirements-card")
+			await expect(card).toBeVisible({ timeout: 60_000 })
+			await expect(card.getByTestId("requirements-card-text")).toContainText("matplotlib")
+			await expect(card.getByTestId("requirements-card-text")).toContainText("doesn't have")
+
+			// Install asks first, in the workbench's own modal, and shows the exact command.
+			await card.getByTestId("requirements-install").click()
+			const dialog = page.locator(".monaco-dialog-box").filter({ hasText: "AI-Hydro Studio environment" })
+			await expect(dialog).toBeVisible({ timeout: 30_000 })
+			const text = (await dialog.innerText()).replace(/\s+/g, " ")
+			expect(text).toContain("Install numpy and matplotlib into the AI-Hydro Studio environment?")
+			expect(text).toContain("They download from PyPI into")
+			expect(text).toContain("Your other Python environments are not changed.")
+			expect(text).toMatch(
+				/-I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib/,
+			)
+
+			// Cancel: nothing is created and the card is still there.
+			await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+			await expect(dialog).toBeHidden({ timeout: 30_000 })
+			await page.waitForTimeout(1_500)
+			expect(existsSync(studioEnvPath(homeDir))).toBe(false)
+			await expect(card).toBeVisible()
+
+			// Dismiss hides the card for this lesson and interpreter.
+			await card.getByTestId("requirements-dismiss").click()
+			await expect(card).toHaveCount(0)
+		} finally {
+			rmSync(scratch, { recursive: true, force: true })
+		}
+	},
+)
+
+modulesE2E.describe("package check with a ready interpreter", () => {
+	modulesE2E.skip(pythonSkip, "needs AIHYDRO_E2E_PYTHON")
+
+	modulesE2E("shows no card when the environment has what the lesson needs @preflight", async ({ lifecycle, homeDir }) => {
+		requirePython()
+		const { page } = await lifecycle.launch()
+		await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (route) => route.abort("blockedbyclient"))
+		await installCourseFromCard(page, homeDir)
+		await allowCode(page, CELL[WATER])
+		await completeAndOpenNext(page, READING, 1)
+		await expectRunnableWithoutPrompt(page, CELL[READING])
+		await page.waitForTimeout(3_000)
+		expect(await framesWith(page, '[data-testid="requirements-card"]')).toBe(0)
+		expect(existsSync(studioEnvPath(homeDir))).toBe(false)
+	})
 })
