@@ -105,6 +105,7 @@ enum PythonEnvironmentSource {
     PYTHON_ENV_SOURCE_AIHYDRO_VENV = 3;
     PYTHON_ENV_SOURCE_CUSTOM = 4;
     PYTHON_ENV_SOURCE_PATH = 5;
+    PYTHON_ENV_SOURCE_AIHYDRO_STUDIO = 6;
 }
 
 message PythonEnvironment {
@@ -175,6 +176,9 @@ message RunArtifactCodeResponse {
     repeated ArtifactCellOutput outputs = 9;
     bool truncated = 10;
     string provenance_id = 11;
+    // Names this lesson declares (required or optional) that the failed cell could not import. Computed by
+    // the host from the kernel's ModuleNotFoundError and the lesson's own declarations; never from the webview.
+    repeated string missing_requirements = 12;
 }
 
 // Phase 3.5 — reactive parameters.
@@ -372,6 +376,48 @@ message InstallModuleResponse {
   optional string error = 4;
 }
 
+// Lesson package check. The request names only the open document: the host reads the lesson's declared packages
+// from the snapshot it verified, uses the interpreter it has selected, and decides what may be installed.
+message CheckLessonRequirementsRequest {
+    string artifact_id = 1;
+    // Skip the host's short-lived result cache (a refresh, or after the learner changed something outside Studio).
+    bool refresh = 2;
+}
+
+// An environment that already has every required package of the lesson (offered as "Use <label>").
+message RequirementsAlternative {
+    string profile_id = 1;
+    string label = 2;
+}
+
+message CheckLessonRequirementsResponse {
+    // "ok" | "missing" | "unchecked" | "not_applicable"
+    string state = 1;
+    repeated string missing_required = 2;
+    repeated string missing_optional = 3;
+    string interpreter_label = 4;
+    repeated RequirementsAlternative alternatives = 5;
+    // Names the host would install into the AI-Hydro Studio environment (an allowlist subset of what is missing).
+    repeated string installable = 6;
+    // Whether the AI-Hydro Studio environment exists on this machine.
+    bool studio_env_exists = 7;
+    // Why the check did not run (state "unchecked"); plain words for the learner.
+    string message = 8;
+}
+
+message InstallLessonRequirementsRequest {
+    string artifact_id = 1;
+}
+
+message InstallLessonRequirementsResponse {
+    // "ok" | "cancelled" | "offline" | "failed" | "denied" | "busy" | "nothing_to_install"
+    string status = 1;
+    string message = 2;
+    // True when the studio kernel already holds cell results, so the new packages need a restart to be used.
+    bool restart_needed = 3;
+    repeated string installed = 4;
+}
+
 // Service for HTML preview operations
 service HtmlPreviewService {
     // Preview HTML content (adds or updates a preview)
@@ -448,4 +494,11 @@ service HtmlPreviewService {
     // Phase 3.5 — reactive parameters.
     // Re-executes a cell when a parameter widget value changes in the artifact preview.
     rpc notifyParamChanged(NotifyParamChangedRequest) returns (NotifyParamChangedResponse);
+
+    // Which packages the open lesson declares that the selected interpreter lacks. Read-only; never prompts.
+    rpc checkLessonRequirements(CheckLessonRequirementsRequest) returns (CheckLessonRequirementsResponse);
+
+    // Install the lesson's missing, allowlisted packages into the private AI-Hydro Studio environment after a
+    // native confirmation. The request carries no package names and no environment id: the host recomputes both.
+    rpc installLessonRequirements(InstallLessonRequirementsRequest) returns (InstallLessonRequirementsResponse);
 }
