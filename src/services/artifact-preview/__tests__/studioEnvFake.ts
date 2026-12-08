@@ -23,7 +23,10 @@ export function createFakeStudioMachine(): FakeStudioMachine {
 		locks: { held: false, taken: 0, released: 0 },
 		pip: { result: { exitCode: 0, stdout: "", stderr: "" } },
 		logs: [],
-		pythons: new Map([["python3", { version: "3.12.1", executable: "/usr/bin/python3" }]]),
+		pythons: new Map([
+			["python3", { version: "3.12.1", executable: "/usr/bin/python3" }],
+			["/usr/bin/python3", { version: "3.12.1", executable: "/usr/bin/python3" }],
+		]),
 		pipCalls: () => m.calls.filter((c) => c.args.includes("pip")),
 		deps: undefined as unknown as ToolsEnvDeps,
 	}

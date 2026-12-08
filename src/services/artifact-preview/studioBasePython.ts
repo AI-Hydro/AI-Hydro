@@ -25,6 +25,10 @@ export interface StudioPythonInput {
 	home: string
 	/** `%LOCALAPPDATA%` on Windows. */
 	localAppData?: string
+	/** The `PATH` value; names are resolved against it here, in JS, without starting anything. */
+	pathEnv?: string
+	/** `PATHEXT` on Windows. */
+	pathExt?: string
 }
 
 export interface StudioPythonSearch {
@@ -57,20 +61,73 @@ function launcherArgs(candidate: string): string[] {
 	return base === "py" ? ["-3"] : []
 }
 
+function pathExtensions(pathExt: string | undefined): string[] {
+	const wanted = (pathExt || ".COM;.EXE;.BAT;.CMD")
+		.split(";")
+		.map((e) => e.trim().toLowerCase())
+		.filter((e) => e === ".exe" || e === ".com")
+	return wanted.length > 0 ? wanted : [".exe"]
+}
+
+/**
+ * PATH directories that may be searched: absolute only (an empty or relative entry means the current directory), and
+ * never one inside a workspace folder, by its own path or its real path.
+ */
+async function usablePathDirs(deps: ToolsEnvDeps, pathEnv: string | undefined, search: StudioPythonSearch): Promise<string[]> {
+	const win = deps.platform === "win32"
+	const isAbs = (d: string) => (win ? path.win32.isAbsolute(d) : path.posix.isAbsolute(d))
+	const dirs: string[] = []
+	for (const raw of (pathEnv ?? "").split(win ? ";" : ":")) {
+		const dir = raw.trim().replace(/^"(.*)"$/, "$1")
+		if (!dir || !isAbs(dir) || dirs.includes(dir)) continue
+		let real = dir
+		try {
+			real = await search.realpath(dir)
+		} catch {
+			// keep the lexical path
+		}
+		if (search.isWorkspaceBound(dir) || search.isWorkspaceBound(real)) {
+			deps.log(`[python] PATH entry ${dir}: inside a workspace folder, skipped`)
+			continue
+		}
+		dirs.push(dir)
+	}
+	return dirs
+}
+
 /** Candidate interpreters in priority order, not yet checked. Bare names are looked up on PATH by the OS. */
-export async function studioPythonCandidates(deps: ToolsEnvDeps, input: StudioPythonInput): Promise<string[]> {
+export async function studioPythonCandidates(
+	deps: ToolsEnvDeps,
+	input: StudioPythonInput,
+	search: StudioPythonSearch,
+): Promise<string[]> {
 	const win = deps.platform === "win32"
 	const p = win ? path.win32 : path.posix
 	const { home } = input
 	const out: string[] = []
-	const add = (v: string | undefined) => {
-		const t = v?.trim()
-		if (t) out.push(t)
+	const pathDirs = await usablePathDirs(deps, input.pathEnv, search)
+	const exts = win ? pathExtensions(input.pathExt) : [""]
+	const resolveName = async (name: string): Promise<string | undefined> => {
+		for (const dir of pathDirs) {
+			for (const ext of exts) {
+				const file = p.join(dir, /\.[A-Za-z0-9]+$/.test(name) ? name : name + ext)
+				if (await deps.pathExists(file)) return file
+			}
+		}
+		return undefined
 	}
-	add(input.toolsPythonPath)
-	add(input.htmlPreviewInterpreter)
-	add(input.userDefaultInterpreter)
-	out.push(...defaultPythonNames(deps.platform))
+	// A bare name is looked up on PATH here and never handed to the OS; only absolute paths are ever started.
+	const add = async (v: string | undefined) => {
+		const t = v?.trim()
+		if (!t) return
+		if (!isBareName(t)) return void out.push(t)
+		const found = await resolveName(t)
+		if (found) out.push(found)
+	}
+	await add(input.toolsPythonPath)
+	await add(input.htmlPreviewInterpreter)
+	await add(input.userDefaultInterpreter)
+	for (const name of defaultPythonNames(deps.platform)) await add(name)
 	if (win) {
 		if (input.localAppData) {
 			const programs = p.join(input.localAppData, "Programs", "Python")
@@ -102,7 +159,7 @@ export async function studioPythonCandidates(deps: ToolsEnvDeps, input: StudioPy
 
 /**
  * First candidate that is outside every workspace folder, runs under `-I`, and is Python >= 3.10. The reported path is
- * the interpreter's own `sys.executable`, always absolute. Duplicates (by real path) are tried once.
+ * the interpreter's own `sys.executable`, always absolute. Duplicates (by real path) are tried once. Bare names are never started.
  */
 export async function findStudioBasePython(
 	deps: ToolsEnvDeps,
@@ -123,22 +180,21 @@ export async function findStudioBasePython(
 	for (const candidate of candidates) {
 		if (!candidate) continue
 		if (signal?.aborted) return result
-		const bare = isBareName(candidate)
-		if (!bare) {
-			// Fixed locations that are not there are not worth a process.
-			if (!(await deps.pathExists(candidate))) continue
-			const resolved = await real(candidate)
-			if (search.isWorkspaceBound(candidate) || search.isWorkspaceBound(resolved)) {
-				deps.log(`[python] ${candidate}: inside a workspace folder, ignored`)
-				result.workspaceBound.push(candidate)
-				continue
-			}
-			if (seen.has(resolved)) continue
-			seen.add(resolved)
-		} else {
-			if (seen.has(candidate)) continue
-			seen.add(candidate)
+		// Only absolute, already-vetted paths are started; a bare name is never handed to the OS.
+		if (isBareName(candidate)) {
+			deps.log(`[python] ${candidate}: not an absolute path, not started`)
+			continue
 		}
+		// Fixed locations that are not there are not worth a process.
+		if (!(await deps.pathExists(candidate))) continue
+		const resolved = await real(candidate)
+		if (search.isWorkspaceBound(candidate) || search.isWorkspaceBound(resolved)) {
+			deps.log(`[python] ${candidate}: inside a workspace folder, ignored`)
+			result.workspaceBound.push(candidate)
+			continue
+		}
+		if (seen.has(resolved)) continue
+		seen.add(resolved)
 		const r = await deps.run(candidate, [...launcherArgs(candidate), "-I", "-c", PROBE_SNIPPET], {
 			signal,
 			timeoutMs: 20_000,
@@ -155,13 +211,7 @@ export async function findStudioBasePython(
 			result.unusable.push(candidate)
 			continue
 		}
-		// A bare name (PATH) is only known by what the interpreter says it is.
-		const executable = exe && (path.posix.isAbsolute(exe) || path.win32.isAbsolute(exe)) ? exe : bare ? "" : candidate
-		if (!executable) {
-			deps.log(`[python] ${candidate}: did not report its location, skipped`)
-			result.unusable.push(candidate)
-			continue
-		}
+		const executable = exe && (path.posix.isAbsolute(exe) || path.win32.isAbsolute(exe)) ? exe : candidate
 		const executableReal = await real(executable)
 		if (search.isWorkspaceBound(executable) || search.isWorkspaceBound(executableReal)) {
 			deps.log(`[python] ${candidate}: resolves into a workspace folder (${executable}), ignored`)

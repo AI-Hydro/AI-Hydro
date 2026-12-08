@@ -118,7 +118,7 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		pythonPreapproved: (covered) => h.state.approved || (covered && h.state.gate === "covered"),
 		toolsDeps: machine.deps,
 		studioDir: STUDIO_DIR,
-		pythonCandidates: async () => ["python3"],
+		pythonCandidates: async () => ["/usr/bin/python3"],
 		pythonSearch: { isWorkspaceBound: () => false, realpath: async (p) => p },
 		pipEnv: () => ({ SCRUBBED: "1" }),
 		displayPath: (p) => p.replace("/home/u", "~"),

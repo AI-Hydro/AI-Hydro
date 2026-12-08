@@ -44,26 +44,34 @@ export function getInstallEnv(controller: Controller): InstallEnv {
 	const home = os.homedir()
 	const toolsDeps = createNodeToolsEnvDeps((line) => kernel.log(`[studio env] ${line}`))
 	const workspaceFolders = () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+	const pythonSearch = {
+		isWorkspaceBound: (p: string) => isInsideAnyFolder(p, workspaceFolders()),
+		realpath: async (p: string) => fs.promises.realpath(p),
+	}
 	return {
 		...getPreflightEnv(controller),
 		toolsDeps,
 		studioDir: studioEnvDir(),
 		// Machine/user-level settings only (inspect().globalValue for the Python extension's setting); never workspace values.
 		pythonCandidates: () => {
+			// Same vetting as the search: PATH entries inside the workspace are never used.
 			const setting = (section: string, key: string) =>
 				userScopeValue(vscode.workspace.getConfiguration(section).inspect<string>(key))
-			return studioPythonCandidates(toolsDeps, {
-				toolsPythonPath: setting("aihydro.tools", "pythonPath"),
-				htmlPreviewInterpreter: setting("aihydro.htmlPreview", "pythonInterpreter"),
-				userDefaultInterpreter: setting("python", "defaultInterpreterPath"),
-				home,
-				localAppData: process.env.LOCALAPPDATA,
-			})
+			return studioPythonCandidates(
+				toolsDeps,
+				{
+					toolsPythonPath: setting("aihydro.tools", "pythonPath"),
+					htmlPreviewInterpreter: setting("aihydro.htmlPreview", "pythonInterpreter"),
+					userDefaultInterpreter: setting("python", "defaultInterpreterPath"),
+					home,
+					localAppData: process.env.LOCALAPPDATA,
+					pathEnv: process.env.PATH ?? process.env.Path,
+					pathExt: process.env.PATHEXT,
+				},
+				pythonSearch,
+			)
 		},
-		pythonSearch: {
-			isWorkspaceBound: (p) => isInsideAnyFolder(p, workspaceFolders()),
-			realpath: async (p) => fs.promises.realpath(p),
-		},
+		pythonSearch,
 		pipEnv: () => scrubbedEnv(scrubKernelEnv(process.env)),
 		displayPath: (p) => (p.startsWith(home) ? `~${p.slice(home.length)}` : p),
 	}
