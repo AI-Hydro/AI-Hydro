@@ -170,7 +170,11 @@ describe("Studio base Python (S4)", () => {
 	})
 
 	describe("PATH resolution (no spawning)", () => {
-		it("never starts anything from a PATH entry inside the workspace, and ignores '.', '' and relative entries", async () => {
+		it("never starts anything from a PATH entry inside the workspace, and ignores '.', '' and relative entries", async function () {
+			// Real files with POSIX PATH semantics (':' separator, no PATHEXT); Windows PATH handling is covered by the fake-filesystem tests.
+			if (process.platform === "win32") {
+				this.skip()
+			}
 			const root = fs.mkdtempSync(path.join(os.tmpdir(), "studio-path-"))
 			try {
 				const ws = path.join(root, "ws")
