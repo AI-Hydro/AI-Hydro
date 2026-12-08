@@ -114,4 +114,14 @@ describe("cell output accessibility", () => {
 		expect(writeText.mock.calls[0][0]).not.toContain("finished")
 		expect(writeText.mock.calls[0][0]).toContain("42")
 	})
+
+	it("gives the host-made compare slider an accessible name", () => {
+		document.body.innerHTML += `<div class="aihydro-compare"><img alt="before"><img alt="after"></div>
+			<div class="aihydro-compare" aria-label="Flow with and without baseflow"><img alt="a"><img alt="b"></div>`
+		;(window as any).aihydro.compare()
+		const ranges = document.querySelectorAll<HTMLInputElement>("input.aihydro-compare-range")
+		expect(ranges).toHaveLength(2)
+		expect(ranges[0].getAttribute("aria-label")).toBe("Compare before and after")
+		expect(ranges[1].getAttribute("aria-label")).toBe("Flow with and without baseflow")
+	})
 })

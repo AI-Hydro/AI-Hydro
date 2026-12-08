@@ -344,12 +344,13 @@ ${buildThemeTokenCss()}
   .aihydro-cell[data-aihydro-cell-status] .aihydro-cell-header::after { animation: none; }
 }
 .aihydro-cell .aihydro-cell-header {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
   font-family: var(--aihydro-font-ui);
   font-size: 11px;
   color: var(--aihydro-text-muted);
   margin-bottom: 8px;
 }
+.aihydro-cell .aihydro-cell-header > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .aihydro-cell .aihydro-cell-header .aihydro-cell-lang {
   background: var(--aihydro-tint-strong);
   color: var(--aihydro-cyan);
@@ -453,12 +454,21 @@ ${buildThemeTokenCss()}
   padding: 10px;
   background: var(--aihydro-bg-mid);
   border-radius: 6px;
-  max-height: 320px;
-  overflow: auto;
+  overflow-x: auto;
   color: var(--aihydro-text-accent);
   scrollbar-width: thin;
   scrollbar-color: var(--aihydro-border) transparent;
 }
+/* Only text is capped (long stdout / tracebacks scroll); figures and images show in full, so a
+   pre-rendered .aihydro-static figure is never cut off inside a scroll box. */
+.aihydro-output:not(:has(img, svg, canvas, video, figure)) { max-height: 320px; overflow: auto; }
+/* Lessons may carry their own max-height on .aihydro-output; a figure is never clipped by it. */
+.aihydro-output:has(img, svg, canvas, video, figure) { max-height: none; overflow: visible; }
+/* In a figure-bearing output the box is uncapped, so its text blocks carry the cap instead. A text-only
+   output is capped once (above), never twice. Without :has() support the rules above are dropped and the
+   output is simply uncapped; VS Code's webview supports :has(). */
+.aihydro-output:has(img, svg, canvas, video, figure) pre { max-height: 320px; overflow: auto; }
+.aihydro-output img, .aihydro-output svg, .aihydro-output canvas, .aihydro-output video { max-width: 100%; height: auto; }
 .aihydro-output::-webkit-scrollbar { width: 6px; height: 6px; }
 .aihydro-output::-webkit-scrollbar-track { background: transparent; }
 .aihydro-output::-webkit-scrollbar-thumb { background: var(--aihydro-border); border-radius: 3px; }
@@ -1666,6 +1676,7 @@ ${SCENE3D_FALLBACK_JS}
         var range = document.createElement("input");
         range.type = "range"; range.min = "0"; range.max = "100"; range.value = "50";
         range.className = "aihydro-compare-range";
+        range.setAttribute("aria-label", (root.getAttribute("aria-label") || "Compare before and after").slice(0, 120));
         function apply() {
           var v = parseInt(range.value, 10) || 0;
           after.style.clipPath = "inset(0 0 0 " + v + "%)";
