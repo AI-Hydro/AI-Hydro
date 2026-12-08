@@ -128,13 +128,7 @@ The dropdown in the **Kernel group** selects which Python interpreter starts the
 
 ### Setting up an environment
 
-The recommended approach is to let the agent create a virtual environment in your workspace:
-
-```
-"Set up a Python environment with numpy, matplotlib, and geopandas for my module"
-```
-
-The agent will create `.aihydro/venv/`, install packages, and the new environment will appear in the dropdown after you click **↻ Refresh environments**.
+If a lesson lists a package that the selected environment does not have, Studio shows a card above the lesson: use another environment that has it, or **Install into the AI-Hydro Studio environment**, which asks first, shows the exact `pip` command, and installs only common hydrology packages into a private environment (`~/.aihydro/venvs/studio`). See [Studio trust model: Missing packages](../studio-trust-model.md). For anything else, create your own environment (for example `python3 -m venv .venv && .venv/bin/pip install numpy matplotlib geopandas`), select it in the dropdown after **↻ Refresh environments**, and note that an interpreter that lives inside the workspace only runs once you select it.
 
 ### Probe environment
 
