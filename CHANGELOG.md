@@ -9,6 +9,12 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Studio shows a lesson's pre-rendered figure in full, and the Ask / Run buttons wrap on narrow panels.** The host boxed every cell output in a 320 px scroll area, so a visitor who had not pressed Run saw only the top slice of the stored chart (or none of it). Figures and images are no longer boxed; only long text (printed output, tracebacks) scrolls inside a capped block. This overrides a lesson's own height cap when the output holds a figure. At about 480 px the cell header now wraps, so the buttons move to a second line instead of pushing the page sideways. The before/after slider added by `aihydro.compare()` now has an accessible name (the block's `aria-label`, else "Compare before and after"). Run, trust and message handling are unchanged. Tests: `aihydroCellBridge.test.ts`, `cellOutputA11y.test.ts`.
+
 ## [0.4.16] - 2026-12-07
 
 Studio lessons from the official Module Marketplace can run code after a SHA-256 check and one consent per course, and each runnable cell gets **Ask AI-Hydro** (and **Explain this error** when it fails), which is implemented but not yet evaluated. Also: a lesson can no longer pass its own events off as kernel results, cell run results are announced to screen readers, a first course install on a clean profile works, an installed Learning Pack reopens without reinstalling, and the Learn chrome states draft and review status honestly. Requires the Modules catalogue that lists `files[].sha256`.

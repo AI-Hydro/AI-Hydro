@@ -32,4 +32,30 @@ describe("AIHYDRO_DESIGN_SYSTEM_FONTS / AIHYDRO_PREVIEW_STYLE split", () => {
 		const bareSelectorPattern = /(?:^|\n|\})\s*(body|html|h1|h2|h3|h4|p|a|table|th|td|ul|ol|li|blockquote)\s*[,{]/
 		expect(bareSelectorPattern.test(AIHYDRO_PREVIEW_STYLE)).to.equal(false)
 	})
+
+	describe("cell layout (output cap, header wrap)", () => {
+		const rule = (selector: string) => {
+			const i = AIHYDRO_PREVIEW_STYLE.indexOf(`${selector} {`)
+			expect(i, `${selector} rule present`).to.be.greaterThan(-1)
+			return AIHYDRO_PREVIEW_STYLE.slice(i, AIHYDRO_PREVIEW_STYLE.indexOf("}", i))
+		}
+
+		it("does not cap the .aihydro-output box itself, so pre-rendered figures show in full", () => {
+			expect(rule(".aihydro-output")).not.to.match(/max-height/)
+		})
+
+		it("caps only text-only output and text blocks", () => {
+			expect(rule(".aihydro-output:not(:has(img, svg, canvas, video, figure))")).to.match(/max-height: 320px/)
+			expect(rule(".aihydro-output pre")).to.match(/max-height: 320px/)
+			expect(AIHYDRO_PREVIEW_STYLE).not.to.match(/\.aihydro-output img[^{]*\{[^}]*max-height/)
+		})
+
+		it("overrides a lesson's own max-height when the output holds a figure", () => {
+			expect(rule(".aihydro-output:has(img, svg, canvas, video, figure)")).to.match(/max-height: none/)
+		})
+
+		it("lets the cell header wrap so the buttons move to a second line", () => {
+			expect(rule(".aihydro-cell .aihydro-cell-header")).to.match(/flex-wrap: wrap/)
+		})
+	})
 })
