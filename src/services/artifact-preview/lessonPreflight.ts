@@ -317,7 +317,7 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 			if (!base) return none("failed", noPythonMessage(searched))
 		}
 		const message = `Install ${joinNames(names)} into the ${STUDIO_ENV_LABEL}? They download from PyPI into ${where}. Your other Python environments are not changed.${base ? ` The environment is created first with ${base.path} (Python ${base.version}).` : ""}`
-		const detail = [...(base ? [`"${base.path}" -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
+		const detail = [...(base ? [`"${base.path}" -I -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
 		const confirmed = await ui.confirm(message, detail)
 		if (!confirmed) return none("cancelled", "Nothing was installed.")
 

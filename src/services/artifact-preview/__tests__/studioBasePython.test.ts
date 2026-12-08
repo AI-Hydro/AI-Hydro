@@ -54,6 +54,24 @@ describe("Studio base Python (S4)", () => {
 		})
 	})
 
+	it("ignores a relative interpreter path from settings", async () => {
+		const m = createFakeStudioMachine()
+		const c = await studioPythonCandidates(
+			m.deps,
+			{
+				toolsPythonPath: "./python",
+				htmlPreviewInterpreter: "bin/python",
+				userDefaultInterpreter: "/abs/python",
+				home: "/h",
+			},
+			noWs,
+		)
+		expect(c[0]).to.equal("/abs/python")
+		expect(c).to.not.include("./python")
+		expect(c).to.not.include("bin/python")
+		expect(m.logs.join("\n")).to.contain("relative interpreter path")
+	})
+
 	it("reads only the user-level value of a setting; a workspace python.defaultInterpreterPath is ignored", async () => {
 		const inspected = { globalValue: undefined, workspaceValue: "/ws/.venv/bin/python", workspaceFolderValue: "/ws/x/python" }
 		expect(userScopeValue(inspected)).to.equal(undefined)

@@ -120,7 +120,11 @@ export async function studioPythonCandidates(
 	const add = async (v: string | undefined) => {
 		const t = v?.trim()
 		if (!t) return
-		if (!isBareName(t)) return void out.push(t)
+		if (!isBareName(t)) {
+			if (path.posix.isAbsolute(t) || path.win32.isAbsolute(t)) out.push(t)
+			else deps.log(`[python] ${t}: a relative interpreter path from settings is not used`)
+			return
+		}
 		const found = await resolveName(t)
 		if (found) out.push(found)
 	}
