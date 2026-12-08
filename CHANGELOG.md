@@ -9,6 +9,12 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Studio kernel picker no longer flips between interpreters.** When the interpreter you had selected differed from one that still had a live kernel for the document, the kernel chip kept switching between the two several times a second. The picker now always shows the interpreter you selected, and Run, Stop, Restart and the environment check all use that same interpreter. A kernel left running on another interpreter is not shown as the current one; it is left alone, so switching back finds it as you left it.
+
 ## [0.4.16] - 2026-12-07
 
 Studio lessons from the official Module Marketplace can run code after a SHA-256 check and one consent per course, and each runnable cell gets **Ask AI-Hydro** (and **Explain this error** when it fails), which is implemented but not yet evaluated. Also: a lesson can no longer pass its own events off as kernel results, cell run results are announced to screen readers, a first course install on a clean profile works, an installed Learning Pack reopens without reinstalling, and the Learn chrome states draft and review status honestly. Requires the Modules catalogue that lists `files[].sha256`.
