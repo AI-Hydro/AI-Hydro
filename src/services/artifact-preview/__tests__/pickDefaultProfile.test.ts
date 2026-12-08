@@ -16,6 +16,12 @@ describe("pickDefaultProfile", () => {
 		expect(pickDefaultProfile([p("workspace_venv"), p("path")])?.source).to.equal("path")
 	})
 
+	it("never defaults to the private Studio environment, and does not treat it as workspace-derived", () => {
+		expect(pickDefaultProfile([p("aihydro_studio")])).to.equal(null)
+		expect(pickDefaultProfile([p("aihydro_studio"), p("path")])?.source).to.equal("path")
+		expect(isWorkspaceDerived(p("aihydro_studio"))).to.equal(false)
+	})
+
 	it("classifies repository-supplied sources as workspace-derived", () => {
 		expect(isWorkspaceDerived(p("workspace_venv"))).to.equal(true)
 		expect(isWorkspaceDerived(p("aihydro_venv"))).to.equal(true)
