@@ -9,7 +9,9 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
-## [Unreleased]
+## [0.4.17] - 2026-12-08
+
+Studio checks a lesson's Python packages before it runs and can install missing ones, after a confirmation, into a private AI-Hydro Studio environment. The kernel picker no longer flips between interpreters, and Run uses the interpreter shown. Pre-rendered figures show in full, and cell buttons wrap on narrow panels. Also a dependency security fix (unzipper).
 
 ### Added
 
@@ -17,6 +19,8 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ### Fixed
 
+- **Dependency security fix.** `exceljs` pulled in `unzipper` 0.10, which has a high-severity Zip Slip advisory (GHSA-2756-j7rr-9464). It is now pinned to `unzipper` 0.12.5 through an npm override. AI-Hydro reads Excel files with the non-streaming reader, which does not use `unzipper`, so the affected code path was not reachable.
+- **Docs: a video (Manim) cell fails at its `from manim import *` line when Manim is not installed.** The page said the cell still succeeds with a note; it now says what actually happens.
 - **Studio kernel picker no longer flips between interpreters.** When the interpreter you had selected differed from one that still had a live kernel for the document, the kernel chip kept switching between the two several times a second. The picker now always shows the interpreter you selected, and Run, Stop, Restart and the environment check all use that same interpreter. A kernel left running on another interpreter is not shown as the current one; it is left alone, so switching back finds it as you left it.
 - **Studio shows a lesson's pre-rendered figure in full, and the Ask / Run buttons wrap on narrow panels.** The host boxed every cell output in a 320 px scroll area, so a visitor who had not pressed Run saw only the top slice of the stored chart (or none of it). Figures and images are no longer boxed; only long text (printed output, tracebacks) scrolls inside a capped block. When the output holds a figure, this also lifts a height cap the lesson sets in its own stylesheet (not an inline or `!important` one). At about 480 px the cell header now wraps, so the buttons move to a second line instead of pushing the page sideways. The before/after slider added by `aihydro.compare()` now has an accessible name (the block's `aria-label`, at most 120 characters, else "Compare before and after"). Run, trust and message handling are unchanged. Tests: `aihydroCellBridge.test.ts`, `cellOutputA11y.test.ts`.
 
