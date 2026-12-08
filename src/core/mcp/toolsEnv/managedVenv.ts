@@ -19,6 +19,8 @@ export interface RunOptions {
 	cwd?: string
 	/** Child environment; defaults to the process environment without PYTHONPATH/PYTHONHOME. */
 	env?: NodeJS.ProcessEnv
+	/** Start the child in its own process group (own tree on Windows) and kill the whole tree on abort or timeout. */
+	killTree?: boolean
 	/** Called for each output line (stdout and stderr) as it arrives. */
 	onLine?: (line: string) => void
 }
@@ -228,7 +230,7 @@ export async function createVirtualEnv(
 	deps: ToolsEnvDeps,
 	basePython: string,
 	venvDir: string,
-	opts: { clear?: boolean; signal?: AbortSignal } = {},
+	opts: { clear?: boolean; signal?: AbortSignal; killTree?: boolean } = {},
 ): Promise<RunResult> {
 	const launcherArgs =
 		basePython
@@ -239,7 +241,7 @@ export async function createVirtualEnv(
 			: []
 	const venvArgs = [...launcherArgs, "-m", "venv", ...(opts.clear ? ["--clear"] : []), venvDir]
 	deps.log(`$ ${basePython} ${venvArgs.join(" ")}`)
-	return deps.run(basePython, venvArgs, { signal: opts.signal, onLine: (l) => deps.log(l) })
+	return deps.run(basePython, venvArgs, { signal: opts.signal, killTree: opts.killTree, onLine: (l) => deps.log(l) })
 }
 
 /** pip may only ever run in a real virtualenv: `pyvenv.cfg` present and the interpreter itself reports a venv. */

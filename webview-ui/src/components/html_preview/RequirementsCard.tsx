@@ -32,7 +32,7 @@ function list(names: string[]): string {
 /**
  * Tells the learner, in Studio's own interface (above the lesson frame, never inside it), that the lesson needs a package
  * the selected environment does not have, and offers the ways out. Install is real chrome: it needs a trusted click
- * (a lesson is same-origin with the shell and could otherwise click it), and the host still shows its own native
+ * (the lesson's frame is sandboxed with an opaque origin, but anything it posts is untrusted, so only a real click by the learner counts), and the host still shows its own native
  * confirmation with the exact command before anything is downloaded. The card sends no names and no environment ids
  * for the install; the host works both out again.
  */

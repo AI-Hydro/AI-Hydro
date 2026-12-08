@@ -1,6 +1,9 @@
 import { expect } from "chai"
 import { describe, it } from "mocha"
-import { isWorkspaceDerived, pickDefaultProfile } from "../discoverPythonEnvironments"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import { isInsideAnyFolder, isWorkspaceDerived, pickDefaultProfile } from "../discoverPythonEnvironments"
 import type { KernelProfile } from "../KernelProfile"
 
 const p = (source: KernelProfile["source"], id = source) => ({ id, source })
@@ -26,5 +29,27 @@ describe("pickDefaultProfile", () => {
 		expect(isWorkspaceDerived(p("workspace_venv"))).to.equal(true)
 		expect(isWorkspaceDerived(p("aihydro_venv"))).to.equal(true)
 		for (const source of ["custom", "vscode", "path"] as const) expect(isWorkspaceDerived(p(source))).to.equal(false)
+	})
+})
+
+describe("isInsideAnyFolder (workspace-derived interpreters, every folder)", () => {
+	it("treats an interpreter inside the second workspace folder, or behind a symlink into any folder, as workspace-derived", () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), "multi-ws-"))
+		try {
+			const one = path.join(root, "one")
+			const two = path.join(root, "two")
+			const outside = path.join(root, "outside")
+			for (const d of [one, two, outside]) fs.mkdirSync(path.join(d, "bin"), { recursive: true })
+			fs.writeFileSync(path.join(two, "bin", "python"), "")
+			fs.writeFileSync(path.join(outside, "bin", "python"), "")
+			const link = path.join(outside, "linked")
+			fs.symlinkSync(two, link)
+			expect(isInsideAnyFolder(path.join(two, "bin", "python"), [one, two])).to.equal(true)
+			expect(isInsideAnyFolder(path.join(link, "bin", "python"), [one, two])).to.equal(true)
+			expect(isInsideAnyFolder(path.join(outside, "bin", "python"), [one, two])).to.equal(false)
+			expect(isInsideAnyFolder(path.join(one, "..", "two2", "python"), [one, two])).to.equal(false)
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true })
+		}
 	})
 })

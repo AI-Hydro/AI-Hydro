@@ -15,7 +15,9 @@ const doc = (manifest: unknown, extra = "") =>
 
 describe("lessonRequirements (S1)", () => {
 	it("reads required, optional_python and the whole-lesson optional flag", () => {
-		expect(readLessonRequirements(doc({ requires: { python: ["numpy", "Matplotlib"], optional_python: ["dataretrieval"] } }))).to.deep.equal({
+		expect(
+			readLessonRequirements(doc({ requires: { python: ["numpy", "Matplotlib"], optional_python: ["dataretrieval"] } })),
+		).to.deep.equal({
 			required: ["numpy", "matplotlib"],
 			optional: ["dataretrieval"],
 		})
@@ -33,7 +35,9 @@ describe("lessonRequirements (S1)", () => {
 		expect(readLessonRequirements(doc("[1,2]")).required).to.deep.equal([])
 		expect(readLessonRequirements(doc({ requires: "numpy" })).required).to.deep.equal([])
 		// Text that only looks like a block (escaped, or another script type) is not a block.
-		expect(readLessonRequirements(doc(good, '<pre>&lt;script type="application/vnd.aihydro.module+json"&gt;</pre>')).required).to.deep.equal(["numpy"])
+		expect(
+			readLessonRequirements(doc(good, '<pre>&lt;script type="application/vnd.aihydro.module+json"&gt;</pre>')).required,
+		).to.deep.equal(["numpy"])
 	})
 
 	it("rejects every name that could be an option, specifier, URL, path or look-alike (A3)", () => {
@@ -60,7 +64,9 @@ describe("lessonRequirements (S1)", () => {
 			"numpy;python_version<'3'",
 		]
 		for (const name of bad) expect(isValidRequirementName(name), JSON.stringify(name)).to.equal(false)
-		expect(readLessonRequirements(doc({ requires: { python: [...bad.slice(0, 15), "scipy"] } })).required).to.deep.equal(["scipy"])
+		expect(readLessonRequirements(doc({ requires: { python: [...bad.slice(0, 15), "scipy"] } })).required).to.deep.equal([
+			"scipy",
+		])
 		for (const name of ["numpy", "netCDF4", "ruamel.yaml", "a", "a".repeat(64), "typing_extensions"]) {
 			expect(isValidRequirementName(name), name).to.equal(true)
 		}
@@ -69,14 +75,17 @@ describe("lessonRequirements (S1)", () => {
 	it("ignores a declaration with more than the allowed number of names", () => {
 		const many = Array.from({ length: MAX_REQUIREMENT_NAMES + 1 }, (_, i) => `pkg${i}`)
 		expect(readLessonRequirements(doc({ requires: { python: many } })).required).to.deep.equal([])
-		expect(readLessonRequirements(doc({ requires: { python: many.slice(0, MAX_REQUIREMENT_NAMES) } })).required).to.have.length(16)
+		expect(
+			readLessonRequirements(doc({ requires: { python: many.slice(0, MAX_REQUIREMENT_NAMES) } })).required,
+		).to.have.length(16)
 	})
 
 	it("installs only allowlisted names, compared after PEP 503 normalisation", () => {
 		expect(normalizeRequirementName("Net_CDF.4")).to.equal("net-cdf-4")
 		expect(isInstallable("NumPy")).to.equal(true)
 		expect(isInstallable("netCDF4")).to.equal(true)
-		for (const name of ["requests", "geopandas", "numpy2", "numpy-quaternion", "evil"]) expect(isInstallable(name), name).to.equal(false)
+		for (const name of ["requests", "geopandas", "numpy2", "numpy-quaternion", "evil"])
+			expect(isInstallable(name), name).to.equal(false)
 		expect(STUDIO_INSTALL_ALLOWLIST).to.include.members(["numpy", "matplotlib", "manim"])
 	})
 

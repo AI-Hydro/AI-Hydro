@@ -44,7 +44,14 @@ export type EnsureStudioEnvResult =
  */
 export async function ensureStudioEnv(
 	deps: ToolsEnvDeps,
-	opts: { venvDir: string; pythonCandidates: string[]; signal?: AbortSignal; onStep?: (step: string) => void },
+	opts: {
+		venvDir: string
+		pythonCandidates: string[]
+		/** A base interpreter already found (and shown to the learner); skips the search. */
+		basePython?: { path: string; version: string }
+		signal?: AbortSignal
+		onStep?: (step: string) => void
+	},
 ): Promise<EnsureStudioEnvResult> {
 	const { venvDir } = opts
 	const python = studioEnvPython(venvDir, deps.platform)
@@ -80,7 +87,7 @@ export async function ensureStudioEnv(
 		}
 	}
 	opts.onStep?.("Looking for Python 3.10 or newer")
-	const found = await findBasePython(deps, opts.pythonCandidates, opts.signal)
+	const found = opts.basePython ?? (await findBasePython(deps, opts.pythonCandidates, opts.signal))
 	if (opts.signal?.aborted) return { ok: false, code: "CANCELLED", message: "Install cancelled." }
 	if (!found) {
 		return {
@@ -91,7 +98,7 @@ export async function ensureStudioEnv(
 		}
 	}
 	opts.onStep?.("Creating the AI-Hydro Studio environment")
-	const created = await createVirtualEnv(deps, found.path, venvDir, { signal: opts.signal })
+	const created = await createVirtualEnv(deps, found.path, venvDir, { signal: opts.signal, killTree: true })
 	if (opts.signal?.aborted || created.aborted) return { ok: false, code: "CANCELLED", message: "Install cancelled." }
 	if (created.exitCode !== 0) {
 		const debian = DEBIAN_VENV_HINT.test(created.stderr) ? " On Debian or Ubuntu, install the python3-venv package." : ""
@@ -160,6 +167,7 @@ export async function runStudioPip(
 		timeoutMs: opts.timeoutMs ?? 600_000,
 		cwd: opts.venvDir,
 		env: opts.env,
+		killTree: true,
 		onLine: (l) => deps.log(l),
 	})
 	if (opts.signal?.aborted || result.aborted) return { outcome: "cancelled", message: "Install cancelled.", result }

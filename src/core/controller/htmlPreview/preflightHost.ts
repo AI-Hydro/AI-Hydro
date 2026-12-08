@@ -9,7 +9,7 @@ import { scrubKernelEnv } from "@/services/artifact-preview/scrubKernelEnv"
 import { studioEnvDir } from "@/services/artifact-preview/studioEnv"
 import * as vscode from "vscode"
 import type { Controller } from ".."
-import { getPythonExecutionMode, isWorkspaceTrustedForPython } from "./ensurePythonExecutionAllowed"
+import { getPythonExecutionMode, isPythonExecutionPreapproved, isWorkspaceTrustedForPython } from "./ensurePythonExecutionAllowed"
 import { marketplaceRunGate } from "./marketplaceConsent"
 
 /** One checker (and its short result cache) for the window. */
@@ -33,6 +33,7 @@ export function getPreflightEnv(controller: Controller): PreflightEnv {
 		preflightEnabled: () => vscode.workspace.getConfiguration("aihydro.studio").get<boolean>("preflight", true),
 		workspaceTrusted: () => isWorkspaceTrustedForPython(),
 		pythonExecutionNever: () => getPythonExecutionMode() === "never",
+		pythonPreapproved: (coveredByConsent) => isPythonExecutionPreapproved({ coveredByConsent }),
 	}
 }
 

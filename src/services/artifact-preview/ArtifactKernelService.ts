@@ -12,6 +12,7 @@ import {
 	pickDefaultProfile,
 } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
+import { clearFailedCellNames } from "./lessonPreflight"
 import { killProcessTree } from "./killProcessTree"
 import { buildSessionKeyForArtifact } from "./kernelSessionKey"
 import { kernelChildEnv } from "./kernelSpawn"
@@ -325,6 +326,7 @@ export class ArtifactKernelService {
 			return
 		}
 		session.stopping = true
+		clearFailedCellNames(session.artifactId)
 		this.lostState.delete(sessionKey)
 		if (session.current?.graceTimer) {
 			clearTimeout(session.current.graceTimer)

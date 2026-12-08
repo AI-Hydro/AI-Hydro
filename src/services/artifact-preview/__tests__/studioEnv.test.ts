@@ -26,7 +26,9 @@ describe("Studio environment (S4, S5)", () => {
 			])
 		})
 		it("drops anything that is not a valid, allowlisted name", () => {
-			expect(installableNames(["-r", "--index-url=x", "requests", "git+https://x/y", "numpy", "numpy", "numpy>=1"])).to.deep.equal(["numpy"])
+			expect(
+				installableNames(["-r", "--index-url=x", "requests", "git+https://x/y", "numpy", "numpy", "numpy>=1"]),
+			).to.deep.equal(["numpy"])
 			expect(pipInstallArgs(["-r", "evil"]).slice(7)).to.deep.equal(["--"])
 		})
 		it("the command shown to the learner is the argv that runs", () => {
@@ -46,6 +48,17 @@ describe("Studio environment (S4, S5)", () => {
 			expect(create?.args).to.deep.equal(["-m", "venv", STUDIO_DIR])
 			expect(m.calls.some((c) => c.args.includes("--clear"))).to.equal(false)
 			expect(m.pipCalls()).to.have.length(0)
+		})
+
+		it("starts venv creation as a killable tree, and uses a base Python it was given without searching", async () => {
+			const m = createFakeStudioMachine()
+			const r = await ensureStudioEnv(m.deps, {
+				...opts,
+				pythonCandidates: [],
+				basePython: { path: "python3", version: "3.12.1" },
+			})
+			expect(r.ok).to.equal(true)
+			expect(m.calls.find((c) => c.args.includes("venv"))?.options?.killTree).to.equal(true)
 		})
 
 		it("adopts an existing virtual environment without creating anything", async () => {
@@ -98,6 +111,7 @@ describe("Studio environment (S4, S5)", () => {
 			expect(pip[0].options?.cwd).to.equal(STUDIO_DIR)
 			expect(pip[0].options?.env).to.equal(env)
 			expect(pip[0].options?.timeoutMs).to.equal(600_000)
+			expect(pip[0].options?.killTree, "Cancel must kill pip's helpers too").to.equal(true)
 		})
 
 		it("never runs pip in something that is not a verified virtual environment", async () => {
@@ -124,10 +138,16 @@ describe("Studio environment (S4, S5)", () => {
 				ctl.abort()
 				return { exitCode: null, stdout: "", stderr: "", aborted: true }
 			}
-			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"], signal: ctl.signal })).outcome).to.equal("cancelled")
+			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"], signal: ctl.signal })).outcome).to.equal(
+				"cancelled",
+			)
 
 			m.pip.onRun = undefined
-			m.pip.result = { exitCode: 1, stdout: "", stderr: "WARNING: Retrying ... NewConnectionError\nTemporary failure in name resolution" }
+			m.pip.result = {
+				exitCode: 1,
+				stdout: "",
+				stderr: "WARNING: Retrying ... NewConnectionError\nTemporary failure in name resolution",
+			}
 			expect((await runStudioPip(m.deps, { venvDir: STUDIO_DIR, names: ["numpy"] })).outcome).to.equal("offline")
 
 			m.pip.result = { exitCode: 1, stdout: "", stderr: "ERROR: No matching distribution found for manim" }

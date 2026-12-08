@@ -12,11 +12,13 @@ describe("runArtifactCode", () => {
 	let trustSource: "learning-pack" | "e2e-fixture" | "unsigned-module" | "document"
 	let executionAllowed: boolean
 	let html = ""
+	let registeredCells: string[] = ["lh-filter"]
 
 	beforeEach(() => {
 		trustSource = "learning-pack"
 		executionAllowed = true
 		html = ""
+		registeredCells = ["lh-filter"]
 		executeStub = sinon.stub().resolves({
 			stdout: "hi\n",
 			stderr: "",
@@ -50,6 +52,7 @@ describe("runArtifactCode", () => {
 			resolvePreviewModuleId: (id: string) => (id === "artifact_1" ? "water-balance" : id),
 			previewSessionService: {
 				appendEvent: sinon.stub(),
+				getSnapshot: () => ({ cells: registeredCells.map((cellId) => ({ cellId })) }),
 			} as unknown as Controller["previewSessionService"],
 		}
 	})
@@ -177,6 +180,13 @@ describe("runArtifactCode", () => {
 			const result = await runArtifactCode(mockController as Controller, request())
 			expect(result.status).to.equal("error")
 			expect(result.missingRequirements).to.deep.equal(["matplotlib"])
+		})
+
+		it("names nothing for a cell id the host's registry does not know", async () => {
+			html = lesson({ python: ["matplotlib"] })
+			failWith("matplotlib")
+			registeredCells = ["other-cell"]
+			expect((await runArtifactCode(mockController as Controller, request())).missingRequirements).to.deep.equal([])
 		})
 
 		it("names nothing for a module the lesson does not declare, or for a successful run", async () => {

@@ -47,9 +47,22 @@ function pathOnPath(candidates: string[]): string | null {
 	return null
 }
 
+function realpathOr(p: string): string {
+	try {
+		return fs.realpathSync(p)
+	} catch {
+		return path.resolve(p)
+	}
+}
+
 function isInsideFolder(candidate: string, folder: string): boolean {
-	const relative = path.relative(path.resolve(folder), path.resolve(candidate))
+	const relative = path.relative(realpathOr(folder), realpathOr(candidate))
 	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+}
+
+/** Whether a path (compared by real path, so a symlink into the repository counts) lies inside any workspace folder. */
+export function isInsideAnyFolder(candidate: string, folders: readonly string[]): boolean {
+	return folders.some((folder) => isInsideFolder(candidate, folder))
 }
 
 /** Interpreters the repository (workspace) can supply. They run only if the user picks one. */
@@ -153,7 +166,8 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	// is repository-controlled, so it is listed as a workspace environment and is never a default.
 	const fromExtension = await tryPythonExtensionInterpreter()
 	if (fromExtension) {
-		if (isInsideFolder(fromExtension, workspaceFolder)) {
+		const allFolders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+		if (isInsideAnyFolder(fromExtension, [workspaceFolder, ...allFolders])) {
 			add(fromExtension, `Workspace (Python extension): ${path.basename(fromExtension)}`, "workspace_venv")
 		} else {
 			add(fromExtension, `VS Code: ${path.basename(fromExtension)}`, "vscode")

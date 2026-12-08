@@ -298,3 +298,13 @@ describe("readArtifactTrust (host/webview shared definition)", () => {
 		expect(readArtifactTrust({ trustSource: "recorded-tool", executionAllowed: "true" }).canExecute).to.equal(false)
 	})
 })
+
+describe("an allowance is bound to the snapshot the package check reads (ref.html)", () => {
+	it("a different snapshot hash is not allowed, so requirements are only read for the bytes that were allowed", () => {
+		const store = new ArtifactTrustStore()
+		const subject = { id: "a", contentHash: "h1", trustSource: "learning-pack" as const, servedFromSnapshot: true }
+		expect(store.allow(subject)).to.equal(true)
+		expect(store.isAllowed(subject)).to.equal(true)
+		expect(store.isAllowed({ ...subject, contentHash: "h2" })).to.equal(false)
+	})
+})

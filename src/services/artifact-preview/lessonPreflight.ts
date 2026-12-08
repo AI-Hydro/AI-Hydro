@@ -11,7 +11,7 @@
  */
 import type { MarketplaceRunGate } from "@/core/controller/htmlPreview/marketplaceConsent"
 import type { ToolsEnvDeps } from "@/core/mcp/toolsEnv/managedVenv"
-import { INSTALL_LOCK_NAME } from "@/core/mcp/toolsEnv/managedVenv"
+import { findBasePython, INSTALL_LOCK_NAME } from "@/core/mcp/toolsEnv/managedVenv"
 import type { ArtifactRef } from "./ArtifactPreviewService"
 import { isWorkspaceDerived } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
@@ -69,6 +69,8 @@ export interface PreflightEnv {
 	preflightEnabled(): boolean
 	workspaceTrusted(): boolean
 	pythonExecutionNever(): boolean
+	/** Whether Python may run now with no prompt (see isPythonExecutionPreapproved); the check never asks. */
+	pythonPreapproved(coveredByConsent: boolean): boolean
 }
 
 // ── per-process state (module level, like the tools-environment instance) ────────────────────────────────────────
@@ -76,7 +78,8 @@ export interface PreflightEnv {
 const environmentFacts = new Map<string, EnvironmentFacts>()
 /** Names a ModuleNotFoundError named in a cell of this document that the document declares (set by the host only). */
 const failedCellNames = new Map<string, Set<string>>()
-let installInFlight = false
+/** The install call that owns the single install slot; only that call releases it. */
+let installOwner: object | undefined
 
 /** The cleaned facts for the agent context, by module id (the id the Studio context block uses). */
 export function getEnvironmentFacts(moduleId: string): EnvironmentFacts | undefined {
@@ -86,7 +89,7 @@ export function getEnvironmentFacts(moduleId: string): EnvironmentFacts | undefi
 export function resetPreflightStateForTests(): void {
 	environmentFacts.clear()
 	failedCellNames.clear()
-	installInFlight = false
+	installOwner = undefined
 }
 
 /** Cap, strip control characters and keep a label to one short line. */
@@ -111,8 +114,10 @@ async function gate(env: PreflightEnv, artifactId: string): Promise<Gate> {
 	if (!ref) return { ok: false, state: "not_applicable", message: "" }
 	// The same gate as running a cell: static, unsigned, tampered or not-allowed documents are never checked.
 	if (!env.preview.canExecute(artifactId)) return { ok: false, state: "not_applicable", message: "" }
-	if (ref.trustSource === "marketplace" && (await env.marketplaceGate(ref)) !== "covered") {
-		return { ok: false, state: "not_applicable", message: "" }
+	let coveredByConsent = false
+	if (ref.trustSource === "marketplace") {
+		if ((await env.marketplaceGate(ref)) !== "covered") return { ok: false, state: "not_applicable", message: "" }
+		coveredByConsent = true
 	}
 	if (!env.workspaceTrusted()) {
 		return { ok: false, state: "unchecked", message: "Packages are not checked in a workspace you have not trusted." }
@@ -122,6 +127,15 @@ async function gate(env: PreflightEnv, artifactId: string): Promise<Gate> {
 	}
 	const requirements = readLessonRequirements(ref.html)
 	if (declaredNames(requirements).length === 0) return { ok: false, state: "not_applicable", message: "" }
+	// The check starts the selected interpreter, which can be one the repository supplied: it waits for the same Python
+	// permission a cell run gets (it never asks for it itself).
+	if (!env.pythonPreapproved(coveredByConsent)) {
+		return {
+			ok: false,
+			state: "unchecked",
+			message: "Run a cell once to allow Python, then the lesson's packages are checked.",
+		}
+	}
 	return { ok: true, ref, requirements }
 }
 
@@ -206,6 +220,11 @@ export async function checkLessonRequirements(
  * A cell failed to import a module. Only a top-level module the lesson itself declares is remembered (and reported to
  * the webview); anything else is the learner's or the lesson's own business and offers no install.
  */
+/** A kernel restart or stop invalidates what a failed cell said about the environment. */
+export function clearFailedCellNames(artifactId: string): void {
+	failedCellNames.delete(artifactId)
+}
+
 export function noteCellImportFailure(env: PreflightEnv, artifactId: string, moduleName: string | undefined): string[] {
 	const ref = env.preview.get(artifactId)
 	if (!ref || !moduleName) return []
@@ -250,6 +269,20 @@ function joinNames(names: string[]): string {
 }
 
 export async function installLessonRequirements(env: InstallEnv, ui: InstallUi, artifactId: string): Promise<InstallResult> {
+	// Taken synchronously, before any await, so two clicks can never both reach the confirmation.
+	if (installOwner) {
+		return { status: "busy", message: "Another install is already running.", restartNeeded: false, installed: [] }
+	}
+	const token = {}
+	installOwner = token
+	try {
+		return await installInner(env, ui, artifactId)
+	} finally {
+		if (installOwner === token) installOwner = undefined
+	}
+}
+
+async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string): Promise<InstallResult> {
 	const none = (status: InstallResult["status"], message = ""): InstallResult => ({
 		status,
 		message,
@@ -258,7 +291,6 @@ export async function installLessonRequirements(env: InstallEnv, ui: InstallUi, 
 	})
 	const g = await gate(env, artifactId)
 	if (!g.ok) return none("denied", g.message)
-	if (installInFlight) return none("busy", "Another install is already running.")
 	// The host recomputes everything: what is missing now in the selected interpreter, and what the lesson declares.
 	const current = await checkLessonRequirements(env, artifactId, { refresh: true })
 	if (current.state !== "missing" || current.installable.length === 0) return none("nothing_to_install")
@@ -266,14 +298,25 @@ export async function installLessonRequirements(env: InstallEnv, ui: InstallUi, 
 	const names = installableNames([...g.requirements.required, ...g.requirements.optional.filter((n) => failed.has(n))])
 	if (names.length === 0) return none("nothing_to_install")
 
-	installInFlight = true
-	try {
+	{
 		const venvDir = env.studioDir
 		const python = studioEnvPython(venvDir, env.toolsDeps.platform)
 		const exists = await env.toolsDeps.pathExists(python)
 		const where = env.displayPath(venvDir)
-		const message = `Install ${joinNames(names)} into the ${STUDIO_ENV_LABEL}? They download from PyPI into ${where}. Your other Python environments are not changed.${exists ? "" : " The environment is created first."}`
-		const confirmed = await ui.confirm(message, describePipCommand(python, names))
+		// When the environment does not exist yet, say which Python will create it and how, before asking.
+		let base: { path: string; version: string } | undefined
+		if (!exists) {
+			base = await findBasePython(env.toolsDeps, env.pythonCandidates())
+			if (!base) {
+				return none(
+					"failed",
+					"No Python 3.10 or newer was found to create the environment. Install Python, or set aihydro.tools.pythonPath.",
+				)
+			}
+		}
+		const message = `Install ${joinNames(names)} into the ${STUDIO_ENV_LABEL}? They download from PyPI into ${where}. Your other Python environments are not changed.${base ? ` The environment is created first with ${base.path} (Python ${base.version}).` : ""}`
+		const detail = [...(base ? [`"${base.path}" -m venv "${venvDir}"`] : []), describePipCommand(python, names)].join("\n")
+		const confirmed = await ui.confirm(message, detail)
 		if (!confirmed) return none("cancelled", "Nothing was installed.")
 
 		const outcome = await ui.withProgress("Installing into the AI-Hydro Studio environment", async (signal, step) => {
@@ -290,6 +333,7 @@ export async function installLessonRequirements(env: InstallEnv, ui: InstallUi, 
 				const ensured = await ensureStudioEnv(env.toolsDeps, {
 					venvDir,
 					pythonCandidates: env.pythonCandidates(),
+					basePython: base,
 					signal,
 					onStep: step,
 				})
@@ -352,8 +396,6 @@ export async function installLessonRequirements(env: InstallEnv, ui: InstallUi, 
 			restartNeeded,
 			installed: names,
 		}
-	} finally {
-		installInFlight = false
 	}
 }
 

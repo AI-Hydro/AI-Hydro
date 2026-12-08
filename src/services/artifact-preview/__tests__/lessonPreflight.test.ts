@@ -8,6 +8,7 @@ import {
 	type InstallEnv,
 	type InstallUi,
 	installLessonRequirements,
+	clearFailedCellNames,
 	noteCellImportFailure,
 	resetPreflightStateForTests,
 } from "../lessonPreflight"
@@ -34,7 +35,17 @@ interface Harness {
 	/** Packages each interpreter has. */
 	installed: Map<string, Set<string>>
 	checkedInterpreters: string[]
-	state: { html: string; canExecute: boolean; trusted: boolean; never: boolean; enabled: boolean; gate: "covered" | "no-consent"; selected: KernelProfile; trustSource: string }
+	state: {
+		html: string
+		canExecute: boolean
+		trusted: boolean
+		never: boolean
+		enabled: boolean
+		gate: "covered" | "no-consent"
+		approved: boolean
+		selected: KernelProfile
+		trustSource: string
+	}
 	active: string[]
 	restarts: string[]
 	kernelRuns: number
@@ -43,7 +54,9 @@ interface Harness {
 
 function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Record<string, string[]> } = {}): Harness {
 	const machine = createFakeStudioMachine()
-	const installed = new Map(Object.entries(opts.installed ?? { [VSCODE.interpreterPath]: ["json"] }).map(([k, v]) => [k, new Set(v)]))
+	const installed = new Map(
+		Object.entries(opts.installed ?? { [VSCODE.interpreterPath]: ["json"] }).map(([k, v]) => [k, new Set(v)]),
+	)
 	const checkedInterpreters: string[] = []
 	const h: Harness = {
 		machine,
@@ -60,6 +73,7 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 			never: false,
 			enabled: true,
 			gate: "covered",
+			approved: true,
 			selected: VSCODE,
 			trustSource: "learning-pack",
 		},
@@ -71,10 +85,18 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		return { exitCode: 0, stdout: `${JSON.stringify({ missing: names.filter((n) => !have.has(n)) })}\n` }
 	}
 	let executionCount = 0
-	const checker = new RequirementsChecker(() => "script", run, () => 1, () => 0)
+	const checker = new RequirementsChecker(
+		() => "script",
+		run,
+		() => 1,
+		() => 0,
+	)
 	h.env = {
 		preview: {
-			get: (id) => (id === "a1" ? ({ id, html: h.state.html, trustSource: h.state.trustSource, fsPath: "/x.html" } as unknown as ArtifactRef) : undefined),
+			get: (id) =>
+				id === "a1"
+					? ({ id, html: h.state.html, trustSource: h.state.trustSource, fsPath: "/x.html" } as unknown as ArtifactRef)
+					: undefined,
 			canExecute: () => h.state.canExecute,
 		},
 		kernel: {
@@ -93,6 +115,7 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 		preflightEnabled: () => h.state.enabled,
 		workspaceTrusted: () => h.state.trusted,
 		pythonExecutionNever: () => h.state.never,
+		pythonPreapproved: (covered) => h.state.approved || (covered && h.state.gate === "covered"),
 		toolsDeps: machine.deps,
 		studioDir: STUDIO_DIR,
 		pythonCandidates: () => ["python3"],
@@ -103,7 +126,10 @@ function harness(opts: { html?: string; envs?: KernelProfile[]; installed?: Reco
 	return h
 }
 
-function ui(answer: boolean, log: string[] = []): InstallUi & { confirms: Array<{ message: string; detail: string }>; aborts: AbortController[] } {
+function ui(
+	answer: boolean,
+	log: string[] = [],
+): InstallUi & { confirms: Array<{ message: string; detail: string }>; aborts: AbortController[] } {
 	const confirms: Array<{ message: string; detail: string }> = []
 	const aborts: AbortController[] = []
 	return {
@@ -130,7 +156,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 	describe("check: who may ask (A2, A4)", () => {
 		const refused: Array<[string, (h: Harness) => void]> = [
 			["a document that may not execute (static, unsigned, tampered, not allowed)", (h) => (h.state.canExecute = false)],
-			["a marketplace lesson without covering consent", (h) => ((h.state.trustSource = "marketplace"), (h.state.gate = "no-consent"))],
+			[
+				"a marketplace lesson without covering consent",
+				(h) => ((h.state.trustSource = "marketplace"), (h.state.gate = "no-consent")),
+			],
 			["an untrusted workspace", (h) => (h.state.trusted = false)],
 			["pythonExecution set to never", (h) => (h.state.never = true)],
 			["the preflight setting turned off", (h) => (h.state.enabled = false)],
@@ -146,6 +175,29 @@ describe("lesson preflight (S3, S5, S6)", () => {
 				expect(h.checkedInterpreters).to.have.length(0)
 			})
 		}
+		it("runs nothing, for the check, alternatives or install, until Python has been allowed (a persisted workspace selection after a restart)", async () => {
+			const h = harness({ envs: [VSCODE, WORKSPACE], installed: { [WORKSPACE.interpreterPath]: [] } })
+			h.state.selected = WORKSPACE
+			h.state.approved = false
+			const r = await checkLessonRequirements(h.env, "a1")
+			expect(r.state).to.equal("unchecked")
+			expect(r.message).to.equal("Run a cell once to allow Python, then the lesson's packages are checked.")
+			expect(h.checkedInterpreters).to.have.length(0)
+			const u = ui(true)
+			expect((await installLessonRequirements(h.env, u, "a1")).status).to.equal("denied")
+			expect(u.confirms).to.have.length(0)
+			expect(h.checkedInterpreters).to.have.length(0)
+			expect(h.machine.calls).to.have.length(0)
+			// Once approved, the same selection is checked.
+			h.state.approved = true
+			expect((await checkLessonRequirements(h.env, "a1")).state).to.equal("missing")
+		})
+		it("a marketplace lesson with consent on record counts as approved", async () => {
+			const h = harness()
+			h.state.trustSource = "marketplace"
+			h.state.approved = false
+			expect((await checkLessonRequirements(h.env, "a1")).state).to.equal("missing")
+		})
 		it("runs nothing for an unknown artifact", async () => {
 			const h = harness()
 			expect((await checkLessonRequirements(h.env, "nope")).state).to.equal("not_applicable")
@@ -181,7 +233,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const other = profile("p-conda", "path", "/opt/conda/bin/python", "PATH: python3")
 			const h = harness({
 				envs: [VSCODE, WORKSPACE, other, STUDIO],
-				installed: { [other.interpreterPath]: ["numpy", "matplotlib"], [WORKSPACE.interpreterPath]: ["numpy", "matplotlib"] },
+				installed: {
+					[other.interpreterPath]: ["numpy", "matplotlib"],
+					[WORKSPACE.interpreterPath]: ["numpy", "matplotlib"],
+				},
 			})
 			const r = await checkLessonRequirements(h.env, "a1")
 			expect(r.alternatives).to.deep.equal([{ profileId: "p-conda", label: "PATH: python3" }])
@@ -219,7 +274,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 
 	describe("a failed import (A7)", () => {
 		it("offers install only for a top-level module the lesson declares", async () => {
-			const h = harness({ html: manifest({ python: ["numpy"], optional_python: ["manim"] }), installed: { [VSCODE.interpreterPath]: ["numpy"] } })
+			const h = harness({
+				html: manifest({ python: ["numpy"], optional_python: ["manim"] }),
+				installed: { [VSCODE.interpreterPath]: ["numpy"] },
+			})
 			expect(noteCellImportFailure(h.env, "a1", "somethingelse")).to.deep.equal([])
 			expect(noteCellImportFailure(h.env, "a1", "numpy.core")).to.deep.equal([])
 			expect(noteCellImportFailure(h.env, "a1", "")).to.deep.equal([])
@@ -228,6 +286,16 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const r = await checkLessonRequirements(h.env, "a1")
 			expect(r.state).to.equal("missing")
 			expect(r.installable).to.deep.equal(["manim"])
+		})
+		it("a kernel restart or stop forgets which cells failed", async () => {
+			const h = harness({
+				html: manifest({ python: ["numpy"], optional_python: ["manim"] }),
+				installed: { [VSCODE.interpreterPath]: ["numpy"] },
+			})
+			noteCellImportFailure(h.env, "a1", "manim")
+			expect((await checkLessonRequirements(h.env, "a1")).state).to.equal("missing")
+			clearFailedCellNames("a1")
+			expect((await checkLessonRequirements(h.env, "a1")).state).to.equal("ok")
 		})
 		it("a declared name that is not on the allowlist is never installable", async () => {
 			const h = harness({ html: manifest({ python: ["somepkg"] }) })
@@ -244,12 +312,13 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const r = await installLessonRequirements(h.env, u, "a1")
 			expect(r.status).to.equal("cancelled")
 			expect(u.confirms[0].message).to.equal(
-				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first.",
+				"Install numpy and matplotlib into the AI-Hydro Studio environment? They download from PyPI into ~/.aihydro/venvs/studio. Your other Python environments are not changed. The environment is created first with python3 (Python 3.12.1).",
 			)
 			expect(u.confirms[0].detail).to.equal(
-				`"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
+				`"python3" -m venv "${STUDIO_DIR}"\n"${STUDIO_PY}" -I -m pip install --disable-pip-version-check --no-input --only-binary=:all: -- numpy matplotlib`,
 			)
-			expect(h.machine.calls).to.have.length(0)
+			expect(h.machine.pipCalls()).to.have.length(0)
+			expect(h.machine.calls.some((c) => c.args.includes("venv"))).to.equal(false)
 			expect(h.machine.locks.taken).to.equal(0)
 			expect(h.active).to.deep.equal([])
 		})
@@ -328,6 +397,47 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			expect((await installLessonRequirements(h3.env, ui(true), "a1")).status).to.equal("nothing_to_install")
 		})
 
+		it("two concurrent installs show one modal; only the owner releases the slot", async () => {
+			const h = harness()
+			let answer!: (v: boolean) => void
+			const u = ui(true)
+			u.confirm = (message, detail) => {
+				u.confirms.push({ message, detail })
+				return new Promise<boolean>((res) => (answer = res))
+			}
+			const first = installLessonRequirements(h.env, u, "a1")
+			const second = await installLessonRequirements(h.env, u, "a1")
+			expect(second.status).to.equal("busy")
+			await new Promise((r) => setTimeout(r, 20))
+			expect(u.confirms).to.have.length(1)
+			// The refused call did not release the slot: a third is still refused while the first waits.
+			expect((await installLessonRequirements(h.env, u, "a1")).status).to.equal("busy")
+			answer(false)
+			expect((await first).status).to.equal("cancelled")
+			// Now free again.
+			const u2 = ui(false)
+			expect((await installLessonRequirements(h.env, u2, "a1")).status).to.equal("cancelled")
+			expect(u2.confirms).to.have.length(1)
+		})
+
+		it("says so when no Python can create the environment, before asking", async () => {
+			const h = harness()
+			h.env.pythonCandidates = () => ["nothing"]
+			const u = ui(true)
+			const r = await installLessonRequirements(h.env, u, "a1")
+			expect(r.status).to.equal("failed")
+			expect(u.confirms).to.have.length(0)
+		})
+
+		it("an existing environment is not described as being created", async () => {
+			const h = harness()
+			;[STUDIO_DIR, `${STUDIO_DIR}/pyvenv.cfg`, STUDIO_PY].forEach((f) => h.machine.files.add(f))
+			const u = ui(false)
+			await installLessonRequirements(h.env, u, "a1")
+			expect(u.confirms[0].message).to.not.contain("created first")
+			expect(u.confirms[0].detail).to.not.contain("-m venv")
+		})
+
 		it("a second install while one runs is refused; another window's lock is reported", async () => {
 			const h = harness()
 			h.machine.locks.held = true
@@ -349,7 +459,10 @@ describe("lesson preflight (S3, S5, S6)", () => {
 		})
 
 		it("does not switch when the Studio environment still lacks something the lesson needs", async () => {
-			const h = harness({ html: manifest({ python: ["numpy", "somepkg"] }), installed: { [VSCODE.interpreterPath]: ["somepkg"] } })
+			const h = harness({
+				html: manifest({ python: ["numpy", "somepkg"] }),
+				installed: { [VSCODE.interpreterPath]: ["somepkg"] },
+			})
 			h.machine.pip.onRun = async () => {
 				h.installed.set(STUDIO_PY, new Set(["numpy"]))
 				h.envs = [VSCODE, STUDIO]
