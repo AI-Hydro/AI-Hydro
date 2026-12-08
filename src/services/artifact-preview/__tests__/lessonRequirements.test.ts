@@ -3,6 +3,7 @@ import { describe, it } from "mocha"
 import {
 	declaredNameForMissingModule,
 	isInstallable,
+	isInstallableOn,
 	isValidRequirementName,
 	MAX_REQUIREMENT_NAMES,
 	normalizeRequirementName,
@@ -104,5 +105,15 @@ describe("lessonRequirements (S1)", () => {
 		expect(declaredNameForMissingModule("matplotlib.pyplot", req)).to.equal(undefined)
 		expect(declaredNameForMissingModule("somethingelse", req)).to.equal(undefined)
 		expect(declaredNameForMissingModule("", req)).to.equal(undefined)
+	})
+
+	describe("isInstallableOn", () => {
+		it("limits manim to the systems PyPI has every wheel for, and leaves the rest alone", () => {
+			expect(isInstallableOn("manim", "win32")).to.equal(true)
+			expect(isInstallableOn("Manim", "darwin")).to.equal(false)
+			expect(isInstallableOn("manim", "linux")).to.equal(false)
+			expect(isInstallableOn("numpy", "darwin")).to.equal(true)
+			expect(isInstallableOn("requests", "win32")).to.equal(false) // not allowlisted anywhere
+		})
 	})
 })

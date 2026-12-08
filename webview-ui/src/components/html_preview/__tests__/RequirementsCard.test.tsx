@@ -74,4 +74,23 @@ describe("RequirementsCard", () => {
 		view()
 		expect(screen.getByTestId("requirements-card")).toHaveTextContent("doesn't have it")
 	})
+
+	it("for a package that cannot be installed here, offers no install, says why once, and keeps the other ways out", () => {
+		const why =
+			"Manim needs system libraries that can't be installed automatically on this computer. Use an environment that already has it, or skip this cell: the lesson works without it."
+		view(
+			{
+				missingRequired: [],
+				installable: [],
+				installUnavailable: why,
+				alternatives: [{ profileId: "p2", label: "conda: base" }],
+				failedCell: { cellId: "film", names: ["manim"] },
+			},
+			{ notice: why },
+		)
+		expect(screen.queryByTestId("requirements-install")).not.toBeInTheDocument()
+		expect(screen.getByRole("status")).toHaveTextContent(why)
+		expect(screen.getByRole("status").textContent).toBe(why) // not repeated when the install answer says the same
+		expect(screen.getByRole("button", { name: "Use conda: base, which has everything" })).toBeInTheDocument()
+	})
 })

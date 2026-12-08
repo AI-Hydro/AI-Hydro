@@ -10,7 +10,11 @@ export interface FakeStudioMachine {
 	files: Set<string>
 	locks: { held: boolean; taken: number; released: number }
 	pip: { result: RunResult; onRun?: (options?: RunOptions) => Promise<RunResult | undefined> }
+	/** The `pip install --dry-run` answer, by the names asked (default: everything resolves). */
+	dryRun: { resolve: (names: string[]) => RunResult }
+	/** Real installs only (no dry runs). */
 	pipCalls(): Array<{ command: string; args: string[]; options?: RunOptions }>
+	dryRunCalls(): Array<{ command: string; args: string[]; options?: RunOptions }>
 	logs: string[]
 }
 
@@ -21,7 +25,9 @@ export function createFakeStudioMachine(): FakeStudioMachine {
 		locks: { held: false, taken: 0, released: 0 },
 		pip: { result: { exitCode: 0, stdout: "", stderr: "" } },
 		logs: [],
-		pipCalls: () => m.calls.filter((c) => c.args.includes("pip")),
+		dryRun: { resolve: () => ({ exitCode: 0, stdout: "", stderr: "" }) },
+		pipCalls: () => m.calls.filter((c) => c.args.includes("pip") && !c.args.includes("--dry-run")),
+		dryRunCalls: () => m.calls.filter((c) => c.args.includes("--dry-run")),
 		deps: undefined as unknown as ToolsEnvDeps,
 	}
 	m.deps = {
@@ -43,6 +49,11 @@ export function createFakeStudioMachine(): FakeStudioMachine {
 		run: async (command, args, options): Promise<RunResult> => {
 			m.calls.push({ command, args, options })
 			if (options?.signal?.aborted) return { exitCode: null, stdout: "", stderr: "", aborted: true }
+			if (args.includes("--dry-run")) {
+				if (command !== STUDIO_PY && command !== "python3")
+					return { exitCode: null, stdout: "", stderr: "", spawnError: "spawn ENOENT" }
+				return m.dryRun.resolve(args.slice(args.indexOf("--") + 1))
+			}
 			if (args.includes("venv")) {
 				const dir = args[args.length - 1]
 				m.files.add(dir)

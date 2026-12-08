@@ -1734,6 +1734,7 @@ const HtmlPreviewView: React.FC<HtmlPreviewViewProps> = ({ item, sidePanelOpen =
 							interpreterLabel: requirements.interpreterLabel,
 							alternatives: requirements.alternatives,
 							installable: requirements.installable,
+							installUnavailable: requirements.installUnavailable,
 							failedCell: failedCell ?? undefined,
 						}}
 						notice={installNotice}

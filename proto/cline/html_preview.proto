@@ -403,6 +403,8 @@ message CheckLessonRequirementsResponse {
     bool studio_env_exists = 7;
     // Why the check did not run (state "unchecked"); plain words for the learner.
     string message = 8;
+    // Plain words for missing packages Studio cannot install on this computer (no wheels for this system); empty when none.
+    string install_unavailable = 9;
 }
 
 message InstallLessonRequirementsRequest {
@@ -410,7 +412,7 @@ message InstallLessonRequirementsRequest {
 }
 
 message InstallLessonRequirementsResponse {
-    // "ok" | "cancelled" | "offline" | "failed" | "denied" | "busy" | "nothing_to_install"
+    // "ok" | "cancelled" | "offline" | "unavailable" | "failed" | "denied" | "busy" | "nothing_to_install"
     string status = 1;
     string message = 2;
     // True when the studio kernel already holds cell results, so the new packages need a restart to be used.

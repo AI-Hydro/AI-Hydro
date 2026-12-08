@@ -8,6 +8,8 @@ export interface RequirementsCardModel {
 	alternatives: Array<{ profileId: string; label: string }>
 	/** Names the host would install (allowlisted); empty means no install is offered. */
 	installable: string[]
+	/** The host's plain words for missing packages it cannot install on this computer; empty when none. */
+	installUnavailable?: string
 	/** Set after a cell failed to import one of the lesson's declared packages. */
 	failedCell?: { cellId: string; names: string[] }
 }
@@ -107,7 +109,7 @@ export const RequirementsCard: React.FC<RequirementsCardProps> = ({
 				</button>
 			</div>
 			<span aria-live="polite" data-testid="requirements-notice" role="status">
-				{notice}
+				{[model.installUnavailable, notice === model.installUnavailable ? "" : notice].filter(Boolean).join(" ")}
 			</span>
 		</section>
 	)

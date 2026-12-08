@@ -34,6 +34,7 @@ export function getPreflightEnv(controller: Controller): PreflightEnv {
 		workspaceTrusted: () => isWorkspaceTrustedForPython(),
 		pythonExecutionNever: () => getPythonExecutionMode() === "never",
 		pythonPreapproved: (coveredByConsent) => isPythonExecutionPreapproved({ coveredByConsent }),
+		platform: process.platform,
 	}
 }
 

@@ -9,6 +9,12 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Studio no longer offers an install that cannot work.** On macOS and Linux, manim cannot be installed from ready-made packages (its pycairo dependency has them for Windows only), yet the lesson card offered to install it and the install always failed, reported as "Couldn't reach PyPI". Studio now asks pip, without installing anything, whether a package can be installed on this computer before it shows the confirmation dialog; when it cannot, the card says so in plain words ("Manim needs system libraries that can't be installed automatically on this computer. Use an environment that already has it, or skip this cell: the lesson works without it.") and no longer offers Install. After a cell fails on an optional package, the card also offers "Use <environment>" for another environment that already has it. Docs: `docs/studio-trust-model.md` (Missing packages), `docs/troubleshooting.md`.
+
 ## [0.4.17] - 2026-12-08
 
 Studio checks a lesson's Python packages before it runs and can install missing ones, after a confirmation, into a private AI-Hydro Studio environment. The kernel picker no longer flips between interpreters, and Run uses the interpreter shown. Pre-rendered figures show in full, and cell buttons wrap on narrow panels. Also a dependency security fix (unzipper).
