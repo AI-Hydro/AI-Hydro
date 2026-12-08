@@ -11,7 +11,7 @@ import { spawn } from "node:child_process"
 import * as fs from "node:fs"
 import { killProcessTree } from "./killProcessTree"
 import { isValidRequirementName, normalizeRequirementName } from "./lessonRequirements"
-import { scrubKernelEnv } from "./scrubKernelEnv"
+import { kernelChildEnv } from "./kernelSpawn"
 
 export interface CheckTarget {
 	interpreterPath: string
@@ -39,14 +39,27 @@ export const CHECK_TIMEOUT_MS = 20_000
 const CACHE_TTL_MS = 10_000
 const MAX_STDOUT = 64 * 1024
 
-/** The real runner. `-I` keeps the interpreter from reading PYTHONPATH, user site or the working directory. */
+/**
+ * The argv, environment and working directory of the check: exactly the kernel's (no interpreter flags, `kernelChildEnv`,
+ * the profile's cwd), so it sees what the kernel sees. The script is run by path, so sys.path[0] is the extension's own
+ * folder, never the workspace.
+ */
+export function checkSpawnSpec(scriptPath: string, target: CheckTarget, names: string[]) {
+	return {
+		command: target.interpreterPath,
+		args: [scriptPath, ...names],
+		options: { cwd: target.cwd, env: kernelChildEnv(target.env) },
+	}
+}
+
+/** The real runner. */
 export const spawnCheck: CheckRunner = (scriptPath, target, names, timeoutMs) =>
 	new Promise((resolve) => {
 		let child: ReturnType<typeof spawn>
 		try {
-			child = spawn(target.interpreterPath, ["-I", scriptPath, ...names], {
-				cwd: target.cwd,
-				env: { ...scrubKernelEnv(process.env), PYTHONUNBUFFERED: "1", ...target.env },
+			const spec = checkSpawnSpec(scriptPath, target, names)
+			child = spawn(spec.command, spec.args, {
+				...spec.options,
 				stdio: ["pipe", "pipe", "pipe"],
 				detached: process.platform !== "win32",
 				windowsHide: true,

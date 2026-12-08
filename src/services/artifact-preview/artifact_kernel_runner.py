@@ -515,8 +515,9 @@ def _exec_video_code(namespace: dict[str, Any], code: str) -> dict[str, Any]:
     except ImportError:
         result["stderr"] = (
             (result["stderr"] or "")
-            + "\nManim is not installed in this kernel environment. "
-            "Add `manim` (and `ffmpeg`) to .aihydro/venv to render video cells."
+            + "\nManim is not installed in this Python environment. "
+            "Use the card above the lesson to install it into the AI-Hydro Studio environment, "
+            "or choose an environment that has it."
         )
     except Exception as exc:
         result["error"] = _user_traceback(exc)

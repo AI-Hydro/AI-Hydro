@@ -14,7 +14,7 @@ import {
 import type { KernelProfile } from "./KernelProfile"
 import { killProcessTree } from "./killProcessTree"
 import { buildSessionKeyForArtifact } from "./kernelSessionKey"
-import { scrubKernelEnv } from "./scrubKernelEnv"
+import { kernelChildEnv } from "./kernelSpawn"
 
 export type ArtifactKernelState = "stopped" | "starting" | "ready" | "busy" | "error"
 
@@ -661,7 +661,7 @@ export class ArtifactKernelService {
 		// credential-trusted. See scrubKernelEnv.ts.
 		// AIHYDRO_AGENT_CONTEXT is last so a kernel profile env cannot clear it (AP1, B4): artifact code is
 		// agent-influenced, and the claim-approval CLI refuses to run where the marker is set.
-		const env = { ...scrubKernelEnv(process.env), PYTHONUNBUFFERED: "1", ...profile.env, AIHYDRO_AGENT_CONTEXT: "1" }
+		const env = kernelChildEnv(profile.env)
 		const child = spawn(profile.interpreterPath, [runnerPath], {
 			cwd: profile.cwd,
 			env,

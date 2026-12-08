@@ -1,6 +1,6 @@
 """Which of the named packages can this interpreter find?  (AI-Hydro Studio package check.)
 
-Run by the extension as ``python -I requirements_check.py name [name ...]``.  It only looks: for each name it asks
+Run by the extension as ``python requirements_check.py name [name ...]``, started the same way as the kernel.  It only looks: for each name it asks
 the installed-distribution metadata, then whether a top-level module of that name exists on ``sys.path``.  It never
 imports a package (``find_spec`` of a name without a dot reads the path, it does not run the module), opens no
 network connection, and writes nothing.  It prints one JSON object on one line:

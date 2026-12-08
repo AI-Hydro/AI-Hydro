@@ -4,7 +4,15 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { expect } from "chai"
 import { describe, it } from "mocha"
-import { type CheckProcessResult, type CheckRunner, parseCheckOutput, RequirementsChecker, spawnCheck } from "../requirementsCheck"
+import { kernelChildEnv } from "../kernelSpawn"
+import {
+	type CheckProcessResult,
+	type CheckRunner,
+	checkSpawnSpec,
+	parseCheckOutput,
+	RequirementsChecker,
+	spawnCheck,
+} from "../requirementsCheck"
 
 const SCRIPT = path.resolve(process.cwd(), "src", "services", "artifact-preview", "requirements_check.py")
 const PYTHON = process.env.AIHYDRO_TEST_PYTHON || process.env.AIHYDRO_E2E_PYTHON || "python3"
@@ -16,13 +24,20 @@ describe("requirements check (S2)", () => {
 		function fake(missing: string[], calls: Array<{ script: string; names: string[] }> = []): CheckRunner {
 			return async (script, _t, names): Promise<CheckProcessResult> => {
 				calls.push({ script, names })
-				return { exitCode: 0, stdout: `${JSON.stringify({ python: "3.12.1", missing: missing.filter((m) => names.includes(m)), invalid: [] })}\n` }
+				return {
+					exitCode: 0,
+					stdout: `${JSON.stringify({ python: "3.12.1", missing: missing.filter((m) => names.includes(m)), invalid: [] })}\n`,
+				}
 			}
 		}
 
 		it("passes only validated, normalised names, as argv, and drops anything else", async () => {
 			const calls: Array<{ script: string; names: string[] }> = []
-			const checker = new RequirementsChecker(() => "/x/requirements_check.py", fake(["matplotlib"], calls), () => 1)
+			const checker = new RequirementsChecker(
+				() => "/x/requirements_check.py",
+				fake(["matplotlib"], calls),
+				() => 1,
+			)
 			const r = await checker.check(target, ["NumPy", "-r", "--index-url=x", "numpy", "a b", "matplotlib"])
 			expect(r).to.deep.equal({ checked: true, missing: ["matplotlib"] })
 			expect(calls).to.have.length(1)
@@ -31,7 +46,11 @@ describe("requirements check (S2)", () => {
 
 		it("runs nothing for an empty list", async () => {
 			const calls: Array<{ script: string; names: string[] }> = []
-			const checker = new RequirementsChecker(() => "s", fake([], calls), () => 1)
+			const checker = new RequirementsChecker(
+				() => "s",
+				fake([], calls),
+				() => 1,
+			)
 			expect(await checker.check(target, ["-r"])).to.deep.equal({ checked: true, missing: [] })
 			expect(calls).to.have.length(0)
 		})
@@ -40,7 +59,12 @@ describe("requirements check (S2)", () => {
 			const calls: Array<{ script: string; names: string[] }> = []
 			let mtime = 1
 			let now = 0
-			const checker = new RequirementsChecker(() => "s", fake(["numpy"], calls), () => mtime, () => now)
+			const checker = new RequirementsChecker(
+				() => "s",
+				fake(["numpy"], calls),
+				() => mtime,
+				() => now,
+			)
 			await checker.check(target, ["numpy"])
 			await checker.check(target, ["numpy"])
 			expect(calls).to.have.length(1)
@@ -66,7 +90,11 @@ describe("requirements check (S2)", () => {
 				{ exitCode: 0, stdout: "[]" },
 			]
 			for (const c of cases) {
-				const r = await new RequirementsChecker(() => "s", async () => c, () => 1).check(target, ["numpy"])
+				const r = await new RequirementsChecker(
+					() => "s",
+					async () => c,
+					() => 1,
+				).check(target, ["numpy"])
 				expect(r.checked, JSON.stringify(c)).to.equal(false)
 			}
 		})
@@ -75,6 +103,21 @@ describe("requirements check (S2)", () => {
 			expect(parseCheckOutput('{"missing":["numpy","evil"]}\n', ["numpy"])).to.deep.equal(["numpy"])
 			expect(parseCheckOutput("", ["numpy"])).to.equal(null)
 		})
+	})
+
+	it("is spawned exactly like the kernel: same interpreter, flags, env and cwd (minus the script)", () => {
+		const profileTarget = {
+			interpreterPath: "/venv/bin/python",
+			cwd: "/ws",
+			env: { VIRTUAL_ENV: "/venv", AIHYDRO_AGENT_CONTEXT: "0" },
+		}
+		const spec = checkSpawnSpec("/ext/requirements_check.py", profileTarget, ["numpy"])
+		// The kernel runs `spawn(profile.interpreterPath, [runnerPath], { cwd: profile.cwd, env: kernelChildEnv(profile.env) })`.
+		expect(spec.command).to.equal("/venv/bin/python")
+		expect(spec.args).to.deep.equal(["/ext/requirements_check.py", "numpy"]) // no -I, no -s, script by path
+		expect(spec.options.cwd).to.equal("/ws")
+		expect(spec.options.env).to.deep.equal(kernelChildEnv(profileTarget.env))
+		expect(spec.options.env.AIHYDRO_AGENT_CONTEXT).to.equal("1")
 	})
 
 	describe("with a real interpreter (no network, no package import)", function () {
@@ -92,12 +135,16 @@ describe("requirements check (S2)", () => {
 			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "preflight-import-"))
 			try {
 				const marker = path.join(dir, "imported.txt")
-				// A module that would leave a mark if it were ever imported; it is on PYTHONPATH, which -I ignores,
-				// and its metadata is absent, so it is reported missing and its code never runs.
+				// Like the kernel, the check honours PYTHONPATH, so it finds this module; finding it must not run it.
 				fs.writeFileSync(path.join(dir, "preflight_marker_pkg.py"), `open(${JSON.stringify(marker)}, "w").write("x")\n`)
-				const r = await spawnCheck(SCRIPT, { ...target, env: { PYTHONPATH: dir } }, ["preflight-marker-pkg"], 20_000)
+				const r = await spawnCheck(
+					SCRIPT,
+					{ ...target, env: { PYTHONPATH: dir } },
+					["preflight-marker-pkg", "preflight_absent_pkg"],
+					20_000,
+				)
 				expect(r.exitCode).to.equal(0)
-				expect(JSON.parse(r.stdout).missing).to.deep.equal(["preflight-marker-pkg"])
+				expect(JSON.parse(r.stdout).missing).to.deep.equal(["preflight_absent_pkg"])
 				expect(fs.existsSync(marker)).to.equal(false)
 			} finally {
 				fs.rmSync(dir, { recursive: true, force: true })
