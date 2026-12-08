@@ -9,6 +9,12 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Studio's "Install into the AI-Hydro Studio environment" no longer fails with "No Python 3.10 or newer was found" on a Mac whose PATH only has Apple's Python 3.9. It now also looks at your aihydro.htmlPreview.pythonInterpreter setting, your user-level Python interpreter setting, and the usual Homebrew, conda, Anaconda, Miniforge and Windows install locations. An interpreter inside the workspace is never used, the confirmation shows the full path of the Python that will create the environment, and when nothing qualifies the message says which Python it found and why it was too old.
+
 ## [0.4.17] - 2026-12-08
 
 Studio checks a lesson's Python packages before it runs and can install missing ones, after a confirmation, into a private AI-Hydro Studio environment. The kernel picker no longer flips between interpreters, and Run uses the interpreter shown. Pre-rendered figures show in full, and cell buttons wrap on narrow panels. Also a dependency security fix (unzipper).

@@ -12,6 +12,8 @@ export interface FakeStudioMachine {
 	pip: { result: RunResult; onRun?: (options?: RunOptions) => Promise<RunResult | undefined> }
 	pipCalls(): Array<{ command: string; args: string[]; options?: RunOptions }>
 	logs: string[]
+	/** Interpreters that start, by the command string they are run with; python3 is 3.12 unless overridden. */
+	pythons: Map<string, { version: string; executable: string }>
 }
 
 export function createFakeStudioMachine(): FakeStudioMachine {
@@ -21,12 +23,16 @@ export function createFakeStudioMachine(): FakeStudioMachine {
 		locks: { held: false, taken: 0, released: 0 },
 		pip: { result: { exitCode: 0, stdout: "", stderr: "" } },
 		logs: [],
+		pythons: new Map([
+			["python3", { version: "3.12.1", executable: "/usr/bin/python3" }],
+			["/usr/bin/python3", { version: "3.12.1", executable: "/usr/bin/python3" }],
+		]),
 		pipCalls: () => m.calls.filter((c) => c.args.includes("pip")),
 		deps: undefined as unknown as ToolsEnvDeps,
 	}
 	m.deps = {
 		platform: "linux",
-		pathExists: async (p) => m.files.has(p),
+		pathExists: async (p) => m.files.has(p) || [...m.pythons.keys()].some((k) => k === p && k.startsWith("/")),
 		listDir: async (p) => [...m.files].filter((f) => f.startsWith(`${p}/`)).map((f) => f.slice(p.length + 1).split("/")[0]),
 		log: (line) => m.logs.push(line),
 		lock: async () => {
@@ -57,7 +63,11 @@ export function createFakeStudioMachine(): FakeStudioMachine {
 					return hook ?? m.pip.result
 				}
 			}
-			if (command === "python3") return { exitCode: 0, stdout: "3.12.1\n", stderr: "" }
+			const py = m.pythons.get(command)
+			if (py) {
+				const two = args.join(" ").includes("sys.executable")
+				return { exitCode: 0, stdout: two ? `${py.version}\n${py.executable}\n` : `${py.version}\n`, stderr: "" }
+			}
 			return { exitCode: null, stdout: "", stderr: "", spawnError: "spawn ENOENT" }
 		},
 	}

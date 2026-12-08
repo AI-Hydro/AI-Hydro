@@ -239,9 +239,24 @@ export async function createVirtualEnv(
 			.pop() === "py"
 			? ["-3"]
 			: []
-	const venvArgs = [...launcherArgs, "-m", "venv", ...(opts.clear ? ["--clear"] : []), venvDir]
+	// `-I` keeps the current directory off sys.path (a planted venv.py in a workspace cwd must not shadow the stdlib),
+	// and the child starts in the nearest existing parent of the environment, never the editor's working directory.
+	const venvArgs = [...launcherArgs, "-I", "-m", "venv", ...(opts.clear ? ["--clear"] : []), venvDir]
 	deps.log(`$ ${basePython} ${venvArgs.join(" ")}`)
-	return deps.run(basePython, venvArgs, { signal: opts.signal, killTree: opts.killTree, onLine: (l) => deps.log(l) })
+	const cwd = await nearestExistingParent(deps, venvDir)
+	return deps.run(basePython, venvArgs, { signal: opts.signal, killTree: opts.killTree, cwd, onLine: (l) => deps.log(l) })
+}
+
+async function nearestExistingParent(deps: ToolsEnvDeps, dir: string): Promise<string | undefined> {
+	const trimmed = dir.replace(/[\\/]+$/, "")
+	let parent = trimmed.replace(/[\\/][^\\/]*$/, "")
+	for (let i = 0; i < 16 && parent && parent !== trimmed; i++) {
+		if (await deps.pathExists(parent)) return parent
+		const next = parent.replace(/[\\/][^\\/]*$/, "")
+		if (next === parent) break
+		parent = next
+	}
+	return undefined
 }
 
 /** pip may only ever run in a real virtualenv: `pyvenv.cfg` present and the interpreter itself reports a venv. */
