@@ -55,12 +55,27 @@ function realpathOr(p: string): string {
 	}
 }
 
-function isInsideFolder(candidate: string, folder: string): boolean {
-	const relative = path.relative(realpathOr(folder), realpathOr(candidate))
+function isWithin(folder: string, candidate: string): boolean {
+	const relative = path.relative(folder, candidate)
 	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
 }
 
-/** Whether a path (compared by real path, so a symlink into the repository counts) lies inside any workspace folder. */
+/**
+ * The final path component is never followed: a workspace `.venv/bin/python` is usually a symlink to a base
+ * interpreter outside the workspace, and it is still repository-supplied. The candidate counts as inside when
+ * its lexical path is inside, or when its directory (symlinks resolved) is inside, the folder as written or
+ * as resolved.
+ */
+function isInsideFolder(candidate: string, folder: string): boolean {
+	const folders = [path.resolve(folder), realpathOr(folder)]
+	const candidates = [
+		path.resolve(candidate),
+		path.join(realpathOr(path.dirname(path.resolve(candidate))), path.basename(candidate)),
+	]
+	return folders.some((f) => candidates.some((c) => isWithin(f, c)))
+}
+
+/** Whether a path lies inside any workspace folder (a symlinked directory into the repository counts; the final component is not followed). */
 export function isInsideAnyFolder(candidate: string, folders: readonly string[]): boolean {
 	return folders.some((folder) => isInsideFolder(candidate, folder))
 }

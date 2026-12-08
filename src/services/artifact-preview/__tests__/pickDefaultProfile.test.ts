@@ -48,6 +48,14 @@ describe("isInsideAnyFolder (workspace-derived interpreters, every folder)", () 
 			expect(isInsideAnyFolder(path.join(link, "bin", "python"), [one, two])).to.equal(true)
 			expect(isInsideAnyFolder(path.join(outside, "bin", "python"), [one, two])).to.equal(false)
 			expect(isInsideAnyFolder(path.join(one, "..", "two2", "python"), [one, two])).to.equal(false)
+			// a standard venv: <folder>/.venv/bin/python is a symlink to a base interpreter outside the workspace.
+			// It is still repository-supplied, so the final symlink must not be followed.
+			fs.mkdirSync(path.join(one, ".venv", "bin"), { recursive: true })
+			fs.symlinkSync(path.join(outside, "bin", "python"), path.join(one, ".venv", "bin", "python"))
+			expect(isInsideAnyFolder(path.join(one, ".venv", "bin", "python"), [one, two])).to.equal(true)
+			// and a link outside the workspace that points into it does not make an outside path count
+			fs.symlinkSync(path.join(two, "bin", "python"), path.join(outside, "bin", "py-into-ws"))
+			expect(isInsideAnyFolder(path.join(outside, "bin", "py-into-ws"), [one, two])).to.equal(false)
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true })
 		}
