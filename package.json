@@ -704,7 +704,7 @@
 					"type": "string",
 					"default": "",
 					"scope": "machine",
-					"description": "Python 3.10 or newer used to create the managed tools environment. Leave empty to use python3 (or python) from PATH. AI-Hydro never installs packages into this interpreter; it only runs `-m venv` with it. Machine scope: a repository's workspace settings cannot change it."
+					"description": "Python 3.10 or newer used to create the managed tools environment. Leave empty to use python3 (or python) from PATH. AI-Hydro never installs packages into this interpreter; it runs `-m venv` with it and, before a Studio install, may ask its pip (`--dry-run`, installing nothing) whether the packages can be installed. Machine scope: a repository's workspace settings cannot change it."
 				},
 				"aihydro.gee.projectId": {
 					"type": "string",
