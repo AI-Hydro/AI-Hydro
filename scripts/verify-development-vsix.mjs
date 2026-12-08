@@ -33,6 +33,7 @@ export const REQUIRED_RUNTIME_ENTRIES = Object.freeze([
 	"extension/dist/extension.js",
 	"extension/dist/THIRD_PARTY_LICENSES.txt",
 	"extension/dist/services/artifact-preview/artifact_kernel_runner.py",
+	"extension/dist/services/artifact-preview/requirements_check.py",
 	"extension/node_modules/@vscode/codicons/dist/codicon.css",
 	"extension/node_modules/@vscode/codicons/dist/codicon.ttf",
 	// LGPL-2.1+ module shipped unbundled and replaceable (external in esbuild.mjs); licence and source travel with it.

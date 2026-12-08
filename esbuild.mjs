@@ -110,6 +110,11 @@ const copyArtifactKernelRunner = {
 			const targetDir = path.join(__dirname, destDir, "services", "artifact-preview")
 			fs.mkdirSync(targetDir, { recursive: true })
 			fs.copyFileSync(source, path.join(targetDir, "artifact_kernel_runner.py"))
+			// The package check run before a lesson (a plain Python script, not bundled).
+			fs.copyFileSync(
+				path.join(__dirname, "src/services/artifact-preview/requirements_check.py"),
+				path.join(targetDir, "requirements_check.py"),
+			)
 		})
 	},
 }

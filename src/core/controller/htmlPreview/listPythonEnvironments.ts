@@ -11,6 +11,8 @@ function toProtoSource(source: LocalSource): PythonEnvironmentSource {
 			return PythonEnvironmentSource.PYTHON_ENV_SOURCE_WORKSPACE_VENV
 		case "aihydro_venv":
 			return PythonEnvironmentSource.PYTHON_ENV_SOURCE_AIHYDRO_VENV
+		case "aihydro_studio":
+			return PythonEnvironmentSource.PYTHON_ENV_SOURCE_AIHYDRO_STUDIO
 		case "custom":
 			return PythonEnvironmentSource.PYTHON_ENV_SOURCE_CUSTOM
 		default:

@@ -65,7 +65,7 @@ export function runProcess(command: string, args: string[], options: RunOptions 
 		try {
 			child = spawn(command, args, {
 				cwd: options.cwd,
-				env: scrubbedEnv(),
+				env: options.env ?? scrubbedEnv(),
 				stdio: ["ignore", "pipe", "pipe"],
 				windowsHide: true,
 			})

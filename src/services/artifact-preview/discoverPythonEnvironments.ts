@@ -2,6 +2,7 @@ import { execSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import * as vscode from "vscode"
+import { STUDIO_ENV_LABEL, studioEnvDir } from "./studioEnv"
 import { buildKernelProfile, type KernelProfile } from "./KernelProfile"
 
 function venvPythonPath(venvDir: string): string | null {
@@ -76,6 +77,23 @@ export function getWorkspaceKey(): string {
 	return folder?.uri.toString() ?? "__no_workspace__"
 }
 
+/** The Studio environment as a profile, when it exists on this machine. */
+function studioProfile(workspaceKey: string, workspaceFolder: string): KernelProfile | null {
+	const dir = studioEnvDir()
+	const python = venvPythonPath(dir)
+	if (!python) {
+		return null
+	}
+	return buildKernelProfile({
+		workspaceKey,
+		workspaceFolder,
+		interpreterPath: python,
+		label: STUDIO_ENV_LABEL,
+		source: "aihydro_studio",
+		env: { VIRTUAL_ENV: dir },
+	})
+}
+
 /**
  * Discover ranked Python environments for HTML Preview kernels.
  */
@@ -87,6 +105,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 		if (!fallback) {
 			return []
 		}
+		const studio = studioProfile(workspaceKey, process.cwd())
 		return [
 			buildKernelProfile({
 				workspaceKey,
@@ -95,6 +114,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 				label: `PATH: ${path.basename(fallback)}`,
 				source: "path",
 			}),
+			...(studio ? [studio] : []),
 		]
 	}
 
@@ -159,7 +179,7 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	// 4. Agent-created .aihydro/venv
 	const aihydroVenv = venvPythonPath(path.join(workspaceFolder, ".aihydro", "venv"))
 	if (aihydroVenv) {
-		add(aihydroVenv, "AI-Hydro .aihydro/venv", "aihydro_venv", {
+		add(aihydroVenv, "Workspace .aihydro/venv", "aihydro_venv", {
 			VIRTUAL_ENV: path.join(workspaceFolder, ".aihydro", "venv"),
 		})
 	}
@@ -168,6 +188,13 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	const fallback = pathOnPath(["python3", "python"])
 	if (fallback) {
 		add(fallback, `PATH: ${path.basename(fallback)}`, "path")
+	}
+
+	// 6. The private AI-Hydro Studio environment (created only by a confirmed install). Under the user's own
+	// AI-Hydro home, so it is not workspace-derived; it is never a default (see pickDefaultProfile).
+	const studio = studioProfile(workspaceKey, workspaceFolder)
+	if (studio) {
+		add(studio.interpreterPath, studio.label, "aihydro_studio", studio.env)
 	}
 
 	return profiles
