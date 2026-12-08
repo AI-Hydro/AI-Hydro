@@ -1,3 +1,4 @@
+import * as path from "node:path"
 import { expect } from "chai"
 import { describe, it } from "mocha"
 import { describePipCommand, ensureStudioEnv, installableNames, pipInstallArgs, runStudioPip, studioEnvDir } from "../studioEnv"
@@ -7,7 +8,7 @@ const opts = { venvDir: STUDIO_DIR, pythonCandidates: ["python3"] }
 
 describe("Studio environment (S4, S5)", () => {
 	it("lives under the AI-Hydro home (AIHYDRO_HOME respected)", () => {
-		expect(studioEnvDir("/tmp/h")).to.equal("/tmp/h/venvs/studio")
+		expect(studioEnvDir("/tmp/h")).to.equal(path.join("/tmp/h", "venvs", "studio"))
 	})
 
 	describe("pip arguments (A5)", () => {
