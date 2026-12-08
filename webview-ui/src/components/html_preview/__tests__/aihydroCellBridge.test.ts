@@ -46,7 +46,9 @@ describe("AIHYDRO_DESIGN_SYSTEM_FONTS / AIHYDRO_PREVIEW_STYLE split", () => {
 
 		it("caps only text-only output and text blocks", () => {
 			expect(rule(".aihydro-output:not(:has(img, svg, canvas, video, figure))")).to.match(/max-height: 320px/)
-			expect(rule(".aihydro-output pre")).to.match(/max-height: 320px/)
+			expect(rule(".aihydro-output:has(img, svg, canvas, video, figure) pre")).to.match(/max-height: 320px/)
+			// a text-only output is capped once, not again inside its <pre> blocks (no nested scrollers)
+			expect(AIHYDRO_PREVIEW_STYLE).not.to.match(/\n\.aihydro-output pre \{[^}]*max-height/)
 			expect(AIHYDRO_PREVIEW_STYLE).not.to.match(/\.aihydro-output img[^{]*\{[^}]*max-height/)
 		})
 
