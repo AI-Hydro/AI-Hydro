@@ -191,6 +191,7 @@ describe("Studio environment (S4, S5)", () => {
 				),
 			).to.equal("offline")
 			expect(classifyPipFailure("", "nodename nor servname provided")).to.equal("offline")
+			expect(classifyPipFailure("", "Read timed out.\nERROR: No matching distribution found for numpy")).to.equal("offline")
 			expect(classifyPipFailure("", "ERROR: no such option: --dry-run")).to.equal("other")
 		})
 

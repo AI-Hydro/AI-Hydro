@@ -11,7 +11,7 @@
  */
 import type { MarketplaceRunGate } from "@/core/controller/htmlPreview/marketplaceConsent"
 import type { ToolsEnvDeps } from "@/core/mcp/toolsEnv/managedVenv"
-import { findBasePython, INSTALL_LOCK_NAME } from "@/core/mcp/toolsEnv/managedVenv"
+import { findBasePython, INSTALL_LOCK_NAME, verifyIsVenv } from "@/core/mcp/toolsEnv/managedVenv"
 import type { ArtifactRef } from "./ArtifactPreviewService"
 import { isWorkspaceDerived } from "./discoverPythonEnvironments"
 import type { KernelProfile } from "./KernelProfile"
@@ -85,10 +85,31 @@ const environmentFacts = new Map<string, EnvironmentFacts>()
 /** Names a ModuleNotFoundError named in a cell of this document that the document declares (set by the host only). */
 const failedCellNames = new Map<string, Set<string>>()
 /**
- * Names a dry run found no wheels for on this computer (normalised). Process-wide: the answer depends on the system,
- * not on the lesson, and a reload asks again.
+ * Names a dry run found no wheels for on this computer (normalised), with when. Process-wide: the answer depends on the
+ * system, not on the lesson. It expires, so a learner who fixes their pip index or proxy is asked again.
  */
-const unresolvableNames = new Set<string>()
+const unresolvableNames = new Map<string, number>()
+export const UNRESOLVABLE_TTL_MS = 10 * 60_000
+let now: () => number = Date.now
+
+export function setPreflightClockForTests(clock: (() => number) | undefined): void {
+	now = clock ?? Date.now
+}
+
+function rememberUnresolvable(name: string): void {
+	unresolvableNames.set(normalizeRequirementName(name), now())
+}
+
+function knownUnresolvable(name: string): boolean {
+	const key = normalizeRequirementName(name)
+	const at = unresolvableNames.get(key)
+	if (at === undefined) return false
+	if (now() - at > UNRESOLVABLE_TTL_MS) {
+		unresolvableNames.delete(key)
+		return false
+	}
+	return true
+}
 /** The install call that owns the single install slot; only that call releases it. */
 let installOwner: object | undefined
 
@@ -101,6 +122,7 @@ export function resetPreflightStateForTests(): void {
 	environmentFacts.clear()
 	failedCellNames.clear()
 	unresolvableNames.clear()
+	now = Date.now
 	installOwner = undefined
 }
 
@@ -159,7 +181,7 @@ const MAX_ALTERNATIVE_PROBES = 4
 
 /** Whether Studio can offer to install `name` here: allowlisted, wheels exist for this platform, no dry run said no. */
 function installableHere(name: string, platform: NodeJS.Platform): boolean {
-	return isInstallableOn(name, platform) && !unresolvableNames.has(normalizeRequirementName(name))
+	return isInstallableOn(name, platform) && !knownUnresolvable(name)
 }
 
 function capitalize(name: string): string {
@@ -370,6 +392,11 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 		// Ask pip first, installing nothing, whether these names can be installed from wheels here at all. A definite no
 		// never reaches the confirmation; an unclear answer (offline, old pip, timeout) changes nothing.
 		const resolve = await ui.withProgress(`Checking that ${joinNames(names)} can be installed`, async (signal) => {
+			// Never run an interpreter at the Studio path that is not a verified virtual environment (the install checks
+			// again); an unverified one simply skips the dry run.
+			if (exists && !(await verifyIsVenv(env.toolsDeps, venvDir, signal))) {
+				return { cancelled: signal.aborted, unresolvable: [] as string[] }
+			}
 			const python = exists ? studioEnvPython(venvDir, env.toolsDeps.platform) : (base?.path ?? "")
 			const check = (subset: string[]) =>
 				checkStudioResolvable(env.toolsDeps, { python, names: subset, signal, env: env.pipEnv() })
@@ -388,7 +415,7 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 		})
 		if (resolve.cancelled) return none("cancelled", "Install cancelled.")
 		if (resolve.unresolvable.length > 0) {
-			for (const n of resolve.unresolvable) unresolvableNames.add(n)
+			for (const n of resolve.unresolvable) rememberUnresolvable(n)
 			return none("unavailable", unavailableAmong(wanted, g.requirements, env.platform).message)
 		}
 
@@ -440,7 +467,7 @@ async function installInner(env: InstallEnv, ui: InstallUi, artifactId: string):
 			// The dry run could not tell, but the install itself found no wheels. With one name that name is the cause
 			// and is remembered like a dry-run no; with several, which one is not known, so nothing is remembered.
 			if (names.length === 1) {
-				unresolvableNames.add(names[0])
+				rememberUnresolvable(names[0])
 				return none("unavailable", unavailableAmong(wanted, g.requirements, env.platform).message)
 			}
 			return none(

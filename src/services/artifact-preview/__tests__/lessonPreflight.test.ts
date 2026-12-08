@@ -11,6 +11,8 @@ import {
 	clearFailedCellNames,
 	noteCellImportFailure,
 	resetPreflightStateForTests,
+	setPreflightClockForTests,
+	UNRESOLVABLE_TTL_MS,
 } from "../lessonPreflight"
 import { type CheckProcessResult, RequirementsChecker } from "../requirementsCheck"
 import { createFakeStudioMachine, type FakeStudioMachine, STUDIO_DIR, STUDIO_PY } from "./studioEnvFake"
@@ -578,6 +580,26 @@ describe("lesson preflight (S3, S5, S6)", () => {
 			const after = await checkLessonRequirements(h.env, "a1")
 			expect(after.installable).to.deep.equal([])
 			expect(after.installUnavailable).to.equal(r.message)
+		})
+
+		it("forgets a no after a while, so a fixed pip index or proxy is tried again", async () => {
+			let t = 1_000
+			setPreflightClockForTests(() => t)
+			const h = harness({ html: manifest({ python: ["xarray"] }) })
+			h.machine.dryRun.resolve = () => NO_WHEELS
+			expect((await installLessonRequirements(h.env, ui(true), "a1")).status).to.equal("unavailable")
+			expect((await checkLessonRequirements(h.env, "a1")).installable).to.deep.equal([])
+			t += UNRESOLVABLE_TTL_MS + 1
+			const later = await checkLessonRequirements(h.env, "a1")
+			expect(later.installable).to.deep.equal(["xarray"])
+			expect(later.installUnavailable).to.equal("")
+		})
+
+		it("skips the dry run when the Studio path is not a verified virtual environment", async () => {
+			const h = harness()
+			;[STUDIO_DIR, STUDIO_PY].forEach((f) => h.machine.files.add(f)) // no pyvenv.cfg
+			await installLessonRequirements(h.env, ui(false), "a1")
+			expect(h.machine.dryRunCalls()).to.have.length(0)
 		})
 
 		it("with several names, finds which ones have no wheels and keeps offering the rest", async () => {

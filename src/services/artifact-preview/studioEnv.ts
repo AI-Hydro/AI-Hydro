@@ -169,7 +169,7 @@ export function pipResolveArgs(names: readonly string[]): string[] {
 
 /** pip could not reach the index (as opposed to reaching it and finding no installable package). */
 const NETWORK_FAILURE =
-	/Max retries exceeded|NewConnectionError|Temporary failure in name resolution|Network is unreachable|getaddrinfo|nodename nor servname|Name or service not known|ProxyError|SSLError|Connection refused/i
+	/Max retries exceeded|NewConnectionError|Failed to establish a new connection|Read timed out|Connection reset|Temporary failure in name resolution|Network is unreachable|getaddrinfo|nodename nor servname|Name or service not known|ProxyError|SSLError|Connection refused/i
 /** pip reached the index and found no wheel set that installs these names on this system. */
 const NO_INSTALLABLE_DISTRIBUTION = /ResolutionImpossible|No matching distribution found|Could not find a version that satisfies/i
 
