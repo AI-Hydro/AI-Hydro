@@ -9,7 +9,9 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
-## [Unreleased]
+## [0.4.19] - 2026-12-09
+
+Studio finds and selects a Python on Windows. It used to show "No Python found" unless the Python extension or the AI-Hydro setting pointed at one; it now finds Python on PATH (without running a shell, skipping Microsoft Store placeholders) and in the usual python.org, conda and Homebrew install locations, and picks one automatically when you have not chosen. Interpreters inside the project folder are never picked automatically.
 
 ### Fixed
 
