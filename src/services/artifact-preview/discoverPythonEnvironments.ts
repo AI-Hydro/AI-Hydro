@@ -96,6 +96,41 @@ async function nonWorkspaceInterpreters(workspaceFolders: readonly string[]): Pr
 	)
 }
 
+/**
+ * Merge PATH / well-known interpreters into the already-listed profiles. The same interpreter reached through a
+ * different name is listed once (by real path; case-insensitive on Windows). A workspace-derived entry only *names*
+ * an interpreter the repository does not contain (a workspace-scoped `python.defaultInterpreterPath` pointing at
+ * `C:\\Python312\\python.exe`), so it must not hide the machine's own entry: the non-workspace entry replaces it at
+ * the same path and is the one that can be the default. Workspace entries at other paths (a `.venv` that links to the
+ * same base Python) stay listed and are not compared.
+ */
+export function mergeNonWorkspaceProfiles<T extends Pick<KernelProfile, "interpreterPath" | "source">>(
+	profiles: readonly T[],
+	found: ReadonlyArray<{ path: string; label: string }>,
+	build: (found: { path: string; label: string }) => T,
+	platform: NodeJS.Platform,
+	realpath: (p: string) => string = realpathOr,
+): T[] {
+	const key = (p: string) => (platform === "win32" ? p.toLowerCase() : p)
+	const out = [...profiles]
+	const listedReal = new Set(out.filter((p) => !isWorkspaceDerived(p)).map((p) => key(realpath(p.interpreterPath))))
+	for (const f of found) {
+		const resolved = path.resolve(f.path)
+		const real = key(realpath(f.path))
+		if (listedReal.has(real)) {
+			continue
+		}
+		listedReal.add(real)
+		for (let i = out.length - 1; i >= 0; i--) {
+			if (isWorkspaceDerived(out[i]) && key(path.resolve(out[i].interpreterPath)) === key(resolved)) {
+				out.splice(i, 1)
+			}
+		}
+		out.push(build(f))
+	}
+	return out
+}
+
 /** Interpreters the repository (workspace) can supply. They run only if the user picks one. */
 export function isWorkspaceDerived(profile: Pick<KernelProfile, "source">): boolean {
 	return profile.source === "workspace_venv" || profile.source === "aihydro_venv"
@@ -228,18 +263,25 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 		})
 	}
 
-	// 5. PATH, then well-known install locations (never anything inside a workspace folder). The same interpreter
-	// reached through a different name is listed once (by real path), but a workspace venv that merely links to it
-	// must not hide it, so only the non-workspace entries are compared.
+	// 5. PATH, then well-known install locations (never anything inside a workspace folder).
 	const allFolders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
-	const listedReal = new Set(profiles.filter((p) => !isWorkspaceDerived(p)).map((p) => realpathOr(p.interpreterPath)))
-	for (const found of await nonWorkspaceInterpreters([workspaceFolder, ...allFolders])) {
-		const real = realpathOr(found.path)
-		if (listedReal.has(real)) {
-			continue
-		}
-		listedReal.add(real)
-		add(found.path, found.label, "path")
+	const merged = mergeNonWorkspaceProfiles(
+		profiles,
+		await nonWorkspaceInterpreters([workspaceFolder, ...allFolders]),
+		(found) =>
+			buildKernelProfile({
+				workspaceKey,
+				workspaceFolder,
+				interpreterPath: found.path,
+				label: found.label,
+				source: "path",
+			}),
+		process.platform,
+	)
+	profiles.length = 0
+	profiles.push(...merged)
+	for (const p of profiles) {
+		seen.add(p.interpreterPath)
 	}
 
 	// 6. The private AI-Hydro Studio environment (created only by a confirmed install). Under the user's own

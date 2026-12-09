@@ -3,7 +3,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { expect } from "chai"
 import { describe, it } from "mocha"
-import { pickDefaultProfile } from "../discoverPythonEnvironments"
+import { mergeNonWorkspaceProfiles, pickDefaultProfile } from "../discoverPythonEnvironments"
 import { discoverNonWorkspacePythons, type PythonLookupDeps } from "../studioBasePython"
 
 /** A fake machine: only the listed files exist; nothing is started. */
@@ -148,6 +148,50 @@ describe("discoverNonWorkspacePythons", () => {
 			const path_ = { source: "path" as const, interpreterPath: "C:\\Py\\python.exe" }
 			expect(pickDefaultProfile([ws, path_])?.interpreterPath).to.equal("C:\\Py\\python.exe")
 			expect(pickDefaultProfile([ws])).to.equal(null)
+		})
+	})
+
+	describe("mergeNonWorkspaceProfiles", () => {
+		type P = { interpreterPath: string; source: "workspace_venv" | "aihydro_venv" | "path" | "vscode"; label: string }
+		const build = (f: { path: string; label: string }): P => ({ interpreterPath: f.path, source: "path", label: f.label })
+		const id = (p: string) => p
+
+		it("a workspace entry at the same path does not suppress the PATH one, which becomes the default", () => {
+			const ws: P = {
+				interpreterPath: "/opt/py/bin/python3",
+				source: "workspace_venv",
+				label: "Workspace setting: python3",
+			}
+			const merged = mergeNonWorkspaceProfiles(
+				[ws],
+				[{ path: "/opt/py/bin/python3", label: "PATH: python3" }],
+				build,
+				"linux",
+				id,
+			)
+			expect(merged.map((p) => p.source)).to.deep.equal(["path"])
+			expect(pickDefaultProfile(merged)?.interpreterPath).to.equal("/opt/py/bin/python3")
+		})
+
+		it("keeps a workspace venv at another path (even linked to the same base) and still adds the PATH one", () => {
+			const venv: P = { interpreterPath: "/repo/.venv/bin/python", source: "workspace_venv", label: "Workspace .venv" }
+			const real = (p: string) => (p === "/repo/.venv/bin/python" ? "/usr/bin/python3" : p)
+			const merged = mergeNonWorkspaceProfiles(
+				[venv],
+				[{ path: "/usr/bin/python3", label: "PATH: python3" }],
+				build,
+				"linux",
+				real,
+			)
+			expect(merged.map((p) => p.source)).to.deep.equal(["workspace_venv", "path"])
+			expect(pickDefaultProfile(merged)?.interpreterPath).to.equal("/usr/bin/python3")
+		})
+
+		it("lists one interpreter once against a non-workspace entry (Windows: case-insensitive)", () => {
+			const user: P = { interpreterPath: "C:\\Python312\\python.exe", source: "vscode", label: "Settings: python.exe" }
+			const found = [{ path: "c:\\python312\\PYTHON.EXE", label: "PATH: python.exe" }]
+			expect(mergeNonWorkspaceProfiles([user], found, build, "win32", id)).to.have.length(1)
+			expect(mergeNonWorkspaceProfiles([user], found, build, "linux", id)).to.have.length(2)
 		})
 	})
 
