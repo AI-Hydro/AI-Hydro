@@ -126,7 +126,11 @@ describe("discoverNonWorkspacePythons", () => {
 			const deps = fake("win32", [`${stub}\\python.exe`, py])
 			const r = await discoverNonWorkspacePythons(
 				deps,
-				{ home: "C:\\Users\\u", pathEnv: `${stub};C:\\Users\\u\\AppData\\Local\\Programs\\Python\\Python312`, pathExt: ".EXE" },
+				{
+					home: "C:\\Users\\u",
+					pathEnv: `${stub};C:\\Users\\u\\AppData\\Local\\Programs\\Python\\Python312`,
+					pathExt: ".EXE",
+				},
 				none,
 			)
 			expect(pickDefaultProfile(asProfiles(r))?.interpreterPath).to.equal(py)

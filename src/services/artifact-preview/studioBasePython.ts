@@ -80,7 +80,11 @@ function pathExtensions(pathExt: string | undefined): string[] {
  * PATH directories that may be searched: absolute only (an empty or relative entry means the current directory), and
  * never one inside a workspace folder, by its own path or its real path.
  */
-async function usablePathDirs(deps: PythonLookupDeps, pathEnv: string | undefined, search: StudioPythonSearch): Promise<string[]> {
+async function usablePathDirs(
+	deps: PythonLookupDeps,
+	pathEnv: string | undefined,
+	search: StudioPythonSearch,
+): Promise<string[]> {
 	const win = deps.platform === "win32"
 	const isAbs = (d: string) => (win ? path.win32.isAbsolute(d) : path.posix.isAbsolute(d))
 	const dirs: string[] = []
