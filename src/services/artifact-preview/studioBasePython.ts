@@ -80,7 +80,11 @@ function pathExtensions(pathExt: string | undefined): string[] {
  * PATH directories that may be searched: absolute only (an empty or relative entry means the current directory), and
  * never one inside a workspace folder, by its own path or its real path.
  */
-async function usablePathDirs(deps: ToolsEnvDeps, pathEnv: string | undefined, search: StudioPythonSearch): Promise<string[]> {
+async function usablePathDirs(
+	deps: PythonLookupDeps,
+	pathEnv: string | undefined,
+	search: StudioPythonSearch,
+): Promise<string[]> {
 	const win = deps.platform === "win32"
 	const isAbs = (d: string) => (win ? path.win32.isAbsolute(d) : path.posix.isAbsolute(d))
 	const dirs: string[] = []
@@ -103,27 +107,80 @@ async function usablePathDirs(deps: ToolsEnvDeps, pathEnv: string | undefined, s
 	return dirs
 }
 
-/** Candidate interpreters in priority order, not yet checked. Bare names are looked up on PATH by the OS. */
+/** What the PATH resolver and the well-known-location list need from the machine; no process is ever started. */
+export type PythonLookupDeps = Pick<ToolsEnvDeps, "platform" | "pathExists" | "listDir" | "log">
+
+/**
+ * Looks `name` up on PATH in JS: absolute, non-workspace directories only, `.exe`/`.com` only on Windows, never a
+ * Microsoft Store alias stub. Nothing is started and no shell is involved.
+ */
+export async function resolveNameOnPath(
+	deps: PythonLookupDeps,
+	name: string,
+	pathEnv: string | undefined,
+	pathExt: string | undefined,
+	search: StudioPythonSearch,
+): Promise<string | undefined> {
+	const win = deps.platform === "win32"
+	const p = win ? path.win32 : path.posix
+	const exts = win ? pathExtensions(pathExt) : [""]
+	for (const dir of await usablePathDirs(deps, pathEnv, search)) {
+		for (const ext of exts) {
+			const file = p.join(dir, /\.[A-Za-z0-9]+$/.test(name) ? name : name + ext)
+			if (await deps.pathExists(file)) return file
+		}
+	}
+	return undefined
+}
+
+/** Well-known, non-workspace Python install locations for the platform (not checked for existence), with a plain label. */
+export async function wellKnownPythonLocations(
+	deps: PythonLookupDeps,
+	home: string,
+	localAppData?: string,
+): Promise<Array<{ path: string; label: string }>> {
+	const out: Array<{ path: string; label: string }> = []
+	const conda = (file: string) => out.push({ path: file, label: "Conda: python" })
+	if (deps.platform === "win32") {
+		const p = path.win32
+		if (localAppData) {
+			const programs = p.join(localAppData, "Programs", "Python")
+			let entries: string[] = []
+			try {
+				entries = (await deps.listDir(programs)).filter((e) => /^Python3\d*$/i.test(e))
+			} catch {
+				// no per-user Python installs
+			}
+			entries.sort((a, b) => Number(b.slice(6)) - Number(a.slice(6)))
+			for (const e of entries) {
+				const digits = e.slice(6)
+				const label = digits.length > 1 ? `Python 3.${digits.slice(1)} (python.org)` : "Python 3 (python.org)"
+				out.push({ path: p.join(programs, e, "python.exe"), label })
+			}
+		}
+		for (const d of ["miniconda3", "anaconda3", "miniforge3"]) conda(p.join(home, d, "python.exe"))
+		conda("C:\\ProgramData\\miniconda3\\python.exe")
+		conda("C:\\ProgramData\\anaconda3\\python.exe")
+	} else if (deps.platform === "darwin") {
+		const p = path.posix
+		out.push({ path: "/opt/homebrew/bin/python3", label: "Homebrew: python3" })
+		out.push({ path: "/usr/local/bin/python3", label: "Homebrew (Intel) or python.org: python3" })
+		for (const d of ["miniconda3", "anaconda3", "miniforge3"]) conda(p.join(home, d, "bin", "python"))
+		conda("/opt/miniconda3/bin/python")
+		conda("/opt/anaconda3/bin/python")
+	} else {
+		for (const d of ["miniconda3", "anaconda3"]) conda(path.posix.join(home, d, "bin", "python"))
+	}
+	return out
+}
+
+/** Candidate interpreters in priority order, not yet checked. Bare names are looked up on PATH here, never by the OS. */
 export async function studioPythonCandidates(
 	deps: ToolsEnvDeps,
 	input: StudioPythonInput,
 	search: StudioPythonSearch,
 ): Promise<string[]> {
-	const win = deps.platform === "win32"
-	const p = win ? path.win32 : path.posix
-	const { home } = input
 	const out: string[] = []
-	const pathDirs = await usablePathDirs(deps, input.pathEnv, search)
-	const exts = win ? pathExtensions(input.pathExt) : [""]
-	const resolveName = async (name: string): Promise<string | undefined> => {
-		for (const dir of pathDirs) {
-			for (const ext of exts) {
-				const file = p.join(dir, /\.[A-Za-z0-9]+$/.test(name) ? name : name + ext)
-				if (await deps.pathExists(file)) return file
-			}
-		}
-		return undefined
-	}
 	// A bare name is looked up on PATH here and never handed to the OS; only absolute paths are ever started.
 	const add = async (v: string | undefined) => {
 		const t = v?.trim()
@@ -133,39 +190,50 @@ export async function studioPythonCandidates(
 			else deps.log(`[python] ${t}: a relative interpreter path from settings is not used`)
 			return
 		}
-		const found = await resolveName(t)
+		const found = await resolveNameOnPath(deps, t, input.pathEnv, input.pathExt, search)
 		if (found) out.push(found)
 	}
 	await add(input.toolsPythonPath)
 	await add(input.htmlPreviewInterpreter)
 	await add(input.userDefaultInterpreter)
 	for (const name of defaultPythonNames(deps.platform)) await add(name)
-	if (win) {
-		if (input.localAppData) {
-			const programs = p.join(input.localAppData, "Programs", "Python")
-			let entries: string[] = []
-			try {
-				entries = (await deps.listDir(programs)).filter((e) => /^Python3\d*$/i.test(e))
-			} catch {
-				// no per-user Python installs
-			}
-			entries.sort((a, b) => Number(b.slice(6)) - Number(a.slice(6)))
-			for (const e of entries) out.push(p.join(programs, e, "python.exe"))
+	for (const w of await wellKnownPythonLocations(deps, input.home, input.localAppData)) out.push(w.path)
+	if (deps.platform !== "win32" && deps.platform !== "darwin") out.push("/usr/bin/python3")
+	return out
+}
+
+/**
+ * Interpreters the kernel picker may list from PATH and well-known locations: no process is started, nothing inside a
+ * workspace folder (by path or real path) is returned, and each real path appears once (PATH first).
+ */
+export async function discoverNonWorkspacePythons(
+	deps: PythonLookupDeps,
+	input: { home: string; localAppData?: string; pathEnv?: string; pathExt?: string },
+	search: StudioPythonSearch,
+): Promise<Array<{ path: string; label: string }>> {
+	const win = deps.platform === "win32"
+	const out: Array<{ path: string; label: string }> = []
+	const seen = new Set<string>()
+	const offer = async (file: string, label: string) => {
+		if (isStoreAliasStub(file) || !(await deps.pathExists(file))) return
+		let real = file
+		try {
+			real = await search.realpath(file)
+		} catch {
+			// keep the lexical path
 		}
-		out.push(p.join(home, "miniconda3", "python.exe"), p.join(home, "anaconda3", "python.exe"))
-	} else if (deps.platform === "darwin") {
-		out.push(
-			"/opt/homebrew/bin/python3",
-			"/usr/local/bin/python3",
-			p.join(home, "miniconda3", "bin", "python"),
-			p.join(home, "anaconda3", "bin", "python"),
-			p.join(home, "miniforge3", "bin", "python"),
-			"/opt/miniconda3/bin/python",
-			"/opt/anaconda3/bin/python",
-		)
-	} else {
-		out.push(p.join(home, "miniconda3", "bin", "python"), p.join(home, "anaconda3", "bin", "python"), "/usr/bin/python3")
+		if (search.isWorkspaceBound(file) || search.isWorkspaceBound(real)) return
+		const key = win ? real.toLowerCase() : real
+		if (seen.has(key)) return
+		seen.add(key)
+		out.push({ path: file, label })
 	}
+	// The `py` launcher is not listed: a kernel needs an interpreter path, and python.exe on PATH or a known install covers it.
+	for (const name of win ? ["python"] : ["python3", "python"]) {
+		const found = await resolveNameOnPath(deps, name, input.pathEnv, input.pathExt, search)
+		if (found) await offer(found, `PATH: ${(win ? path.win32 : path.posix).basename(found)}`)
+	}
+	for (const w of await wellKnownPythonLocations(deps, input.home, input.localAppData)) await offer(w.path, w.label)
 	return out
 }
 

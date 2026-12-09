@@ -46,7 +46,7 @@ Known limits: the code and output are still author- or learner-controlled text t
 
 `aihydro.htmlPreview.pythonInterpreter`, `pythonExecution`, `pythonTimeoutSeconds`, `shareKernelAcrossArtifacts`, `aihydro.studio.agentContext` and `aihydro.studio.preflight` are **machine scope**: a repository's `.vscode/settings.json` cannot set them.
 
-A repository can still *contain* a Python environment. `.venv`, `.aihydro/venv` (labelled "Workspace .aihydro/venv"), an interpreter inside the workspace and a workspace-scoped `python.defaultInterpreterPath` are listed in the kernel picker but are **never chosen by default**; they run only after you select one. The default is the machine-scoped override, then a user-level VS Code interpreter, then `PATH`.
+A repository can still *contain* a Python environment. `.venv`, `.aihydro/venv` (labelled "Workspace .aihydro/venv"), an interpreter inside the workspace and a workspace-scoped `python.defaultInterpreterPath` are listed in the kernel picker but are **never chosen by default**; they run only after you select one. The default is the machine-scoped override, then a user-level VS Code interpreter, then `PATH`. `PATH` and the well-known install locations (python.org per-user installs on Windows, Homebrew, conda/miniconda/miniforge/anaconda) are looked up in JS, with no shell and no process started; a PATH directory or install location inside a workspace folder (by path or real path) is skipped, as is the Microsoft Store `python.exe` alias, and the same interpreter is listed once by real path.
 
 ## Missing packages
 

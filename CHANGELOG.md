@@ -9,6 +9,12 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, Studio found no Python ("No Python found" in the kernel picker) unless the Python extension or the AI-Hydro setting pointed at one, because the PATH lookup used a Unix-only command. Python is now found on PATH on every system without starting a shell, and Python from python.org, conda/miniconda/miniforge/anaconda and Homebrew installs is listed too. Anything inside the workspace is still never chosen by default.
+
 ## [0.4.18] - 2026-12-08
 
 Fixes to Studio's lesson package install found on a real Mac: Install finds a usable Python (your AI-Hydro settings, VS Code's user interpreter, PATH, or the usual conda and Homebrew locations) instead of failing when PATH only has an old Python, and it no longer offers an install that cannot work (for example Manim on macOS); instead it points to an environment that already has the package.
