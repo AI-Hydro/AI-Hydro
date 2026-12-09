@@ -3,6 +3,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { expect } from "chai"
 import { describe, it } from "mocha"
+import { pickDefaultProfile } from "../discoverPythonEnvironments"
 import { discoverNonWorkspacePythons, type PythonLookupDeps } from "../studioBasePython"
 
 /** A fake machine: only the listed files exist; nothing is started. */
@@ -112,6 +113,38 @@ describe("discoverNonWorkspacePythons", () => {
 			{ isWorkspaceBound: (c) => c.startsWith("/Users/u/"), realpath: async (p) => p },
 		)
 		expect(r.map((x) => x.path)).to.deep.equal(["/opt/homebrew/bin/python3"])
+	})
+
+	describe("default selection on Windows (no settings, no Python extension)", () => {
+		// discoverPythonEnvironments lists these as source "path"; the default is the first non-workspace candidate.
+		const asProfiles = (r: Array<{ path: string; label: string }>) =>
+			r.map((x) => ({ source: "path" as const, interpreterPath: x.path, label: x.label }))
+		const stub = "C:\\Users\\u\\AppData\\Local\\Microsoft\\WindowsApps"
+
+		it("defaults to the Python312 on PATH, behind a WindowsApps stub", async () => {
+			const py = "C:\\Users\\u\\AppData\\Local\\Programs\\Python\\Python312\\python.exe"
+			const deps = fake("win32", [`${stub}\\python.exe`, py])
+			const r = await discoverNonWorkspacePythons(
+				deps,
+				{ home: "C:\\Users\\u", pathEnv: `${stub};C:\\Users\\u\\AppData\\Local\\Programs\\Python\\Python312`, pathExt: ".EXE" },
+				none,
+			)
+			expect(pickDefaultProfile(asProfiles(r))?.interpreterPath).to.equal(py)
+		})
+
+		it("defaults to a miniconda that is not on PATH", async () => {
+			const py = "C:\\Users\\u\\miniconda3\\python.exe"
+			const deps = fake("win32", [py])
+			const r = await discoverNonWorkspacePythons(deps, { home: "C:\\Users\\u", pathEnv: stub, pathExt: ".EXE" }, none)
+			expect(pickDefaultProfile(asProfiles(r))?.interpreterPath).to.equal(py)
+		})
+
+		it("a workspace interpreter from the Python extension stays out of the default", () => {
+			const ws = { source: "workspace_venv" as const, interpreterPath: "C:\\repo\\.venv\\Scripts\\python.exe" }
+			const path_ = { source: "path" as const, interpreterPath: "C:\\Py\\python.exe" }
+			expect(pickDefaultProfile([ws, path_])?.interpreterPath).to.equal("C:\\Py\\python.exe")
+			expect(pickDefaultProfile([ws])).to.equal(null)
+		})
 	})
 
 	// Real files: a POSIX ':' PATH cannot be built from Windows temp paths.
