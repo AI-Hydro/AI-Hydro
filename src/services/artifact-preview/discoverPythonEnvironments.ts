@@ -1,7 +1,8 @@
-import { execSync } from "node:child_process"
 import * as fs from "node:fs"
+import * as os from "node:os"
 import * as path from "node:path"
 import * as vscode from "vscode"
+import { discoverNonWorkspacePythons, type PythonLookupDeps } from "./studioBasePython"
 import { STUDIO_ENV_LABEL, studioEnvDir } from "./studioEnv"
 import { buildKernelProfile, type KernelProfile } from "./KernelProfile"
 
@@ -29,20 +30,6 @@ async function tryPythonExtensionInterpreter(): Promise<string | null> {
 		}
 	} catch {
 		// Python extension not installed or command unavailable
-	}
-	return null
-}
-
-function pathOnPath(candidates: string[]): string | null {
-	for (const candidate of candidates) {
-		try {
-			const resolved = execSync(`command -v ${candidate}`, { encoding: "utf8" }).trim()
-			if (resolved) {
-				return resolved
-			}
-		} catch {
-			// try next
-		}
 	}
 	return null
 }
@@ -78,6 +65,35 @@ function isInsideFolder(candidate: string, folder: string): boolean {
 /** Whether a path lies inside any workspace folder (a symlinked directory into the repository counts; the final component is not followed). */
 export function isInsideAnyFolder(candidate: string, folders: readonly string[]): boolean {
 	return folders.some((folder) => isInsideFolder(candidate, folder))
+}
+
+/**
+ * PATH and well-known install locations (python.org, conda, Homebrew), resolved in JS: no shell, no process.
+ * Anything inside a workspace folder, by path or real path, is left out, so none of it is repository-supplied.
+ */
+async function nonWorkspaceInterpreters(workspaceFolders: readonly string[]): Promise<Array<{ path: string; label: string }>> {
+	const exists = async (p: string) => {
+		try {
+			await fs.promises.access(p)
+			return true
+		} catch {
+			return false
+		}
+	}
+	const deps: PythonLookupDeps = {
+		platform: process.platform,
+		pathExists: exists,
+		listDir: (p) => fs.promises.readdir(p),
+		log: () => {},
+	}
+	return discoverNonWorkspacePythons(
+		deps,
+		{ home: os.homedir(), localAppData: process.env.LOCALAPPDATA, pathEnv: process.env.PATH, pathExt: process.env.PATHEXT },
+		{
+			isWorkspaceBound: (candidate) => isInsideAnyFolder(candidate, workspaceFolders),
+			realpath: (p) => fs.promises.realpath(p),
+		},
+	)
 }
 
 /** Interpreters the repository (workspace) can supply. They run only if the user picks one. */
@@ -129,19 +145,18 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 	const workspaceFolder = getWorkspaceFolderPath()
 	const workspaceKey = getWorkspaceKey()
 	if (!workspaceFolder) {
-		const fallback = pathOnPath(["python3", "python"])
-		if (!fallback) {
-			return []
-		}
+		const found = await nonWorkspaceInterpreters([])
 		const studio = studioProfile(workspaceKey, process.cwd())
 		return [
-			buildKernelProfile({
-				workspaceKey,
-				workspaceFolder: process.cwd(),
-				interpreterPath: fallback,
-				label: `PATH: ${path.basename(fallback)}`,
-				source: "path",
-			}),
+			...found.map((f) =>
+				buildKernelProfile({
+					workspaceKey,
+					workspaceFolder: process.cwd(),
+					interpreterPath: path.resolve(f.path),
+					label: f.label,
+					source: "path",
+				}),
+			),
 			...(studio ? [studio] : []),
 		]
 	}
@@ -213,10 +228,18 @@ export async function discoverPythonEnvironments(): Promise<KernelProfile[]> {
 		})
 	}
 
-	// 5. PATH fallback
-	const fallback = pathOnPath(["python3", "python"])
-	if (fallback) {
-		add(fallback, `PATH: ${path.basename(fallback)}`, "path")
+	// 5. PATH, then well-known install locations (never anything inside a workspace folder). The same interpreter
+	// reached through a different name is listed once (by real path), but a workspace venv that merely links to it
+	// must not hide it, so only the non-workspace entries are compared.
+	const allFolders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+	const listedReal = new Set(profiles.filter((p) => !isWorkspaceDerived(p)).map((p) => realpathOr(p.interpreterPath)))
+	for (const found of await nonWorkspaceInterpreters([workspaceFolder, ...allFolders])) {
+		const real = realpathOr(found.path)
+		if (listedReal.has(real)) {
+			continue
+		}
+		listedReal.add(real)
+		add(found.path, found.label, "path")
 	}
 
 	// 6. The private AI-Hydro Studio environment (created only by a confirmed install). Under the user's own
