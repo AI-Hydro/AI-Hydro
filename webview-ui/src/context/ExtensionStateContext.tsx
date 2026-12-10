@@ -113,92 +113,88 @@ export const ExtensionStateContext = createContext<ExtensionStateContextType | u
 export const ExtensionStateContextProvider: React.FC<{
 	children: React.ReactNode
 }> = ({ children }) => {
-	// UI view state
-	const [showMcp, setShowMcp] = useState(false)
+	// UI view state. The sidebar shows ONE page at a time: a single source of truth, so opening a page
+	// always closes whichever page was open (separate booleans let two pages stack on top of each other).
+	type SidebarPage = "chat" | "mcp" | "settings" | "history" | "map" | "connectors" | "skills"
+	const [activePage, setActivePage] = useState<SidebarPage>("chat")
 	const [mcpTab, setMcpTab] = useState<McpViewTab | undefined>(undefined)
-	const [showSettings, setShowSettings] = useState(false)
-	const [showHistory, setShowHistory] = useState(false)
-	const [showMap, setShowMap] = useState(false)
-	const [showConnectors, setShowConnectors] = useState(false)
-	const [showSkills, setShowSkills] = useState(false)
 	const [showAnnouncement, setShowAnnouncement] = useState(false)
 	const [showChatModelSelector, setShowChatModelSelector] = useState(false)
+	const showMcp = activePage === "mcp"
+	const showSettings = activePage === "settings"
+	const showHistory = activePage === "history"
+	const showMap = activePage === "map"
+	const showConnectors = activePage === "connectors"
+	const showSkills = activePage === "skills"
+
+	// Close `page` only if it is the one showing (a late "done" from another page must not close the current one).
+	const closePage = useCallback((page: SidebarPage) => {
+		setActivePage((current) => (current === page ? "chat" : current))
+	}, [])
 
 	// Helper for MCP view
 	const closeMcpView = useCallback(() => {
-		setShowMcp(false)
+		closePage("mcp")
 		setMcpTab(undefined)
-	}, [setShowMcp, setMcpTab])
+	}, [closePage])
+
+	const setShowMcp = useCallback(
+		(value: boolean) => {
+			if (value) {
+				setActivePage("mcp")
+			} else {
+				closeMcpView()
+			}
+		},
+		[closeMcpView],
+	)
 
 	// Hide functions
-	const hideSettings = useCallback(() => setShowSettings(false), [setShowSettings])
-	const hideHistory = useCallback(() => setShowHistory(false), [setShowHistory])
-	const hideMap = useCallback(() => setShowMap(false), [setShowMap])
-	const hideConnectors = useCallback(() => setShowConnectors(false), [setShowConnectors])
-	const hideSkills = useCallback(() => setShowSkills(false), [setShowSkills])
+	const hideSettings = useCallback(() => closePage("settings"), [closePage])
+	const hideHistory = useCallback(() => closePage("history"), [closePage])
+	const hideMap = useCallback(() => closePage("map"), [closePage])
+	const hideConnectors = useCallback(() => closePage("connectors"), [closePage])
+	const hideSkills = useCallback(() => closePage("skills"), [closePage])
 	const hideAnnouncement = useCallback(() => setShowAnnouncement(false), [setShowAnnouncement])
 	const hideChatModelSelector = useCallback(() => setShowChatModelSelector(false), [setShowChatModelSelector])
 
-	// Navigation functions
-	const navigateToMcp = useCallback(
-		(tab?: McpViewTab) => {
-			setShowSettings(false)
-			setShowHistory(false)
-			if (tab) {
-				setMcpTab(tab)
-			}
-			setShowMcp(true)
-		},
-		[setShowMcp, setMcpTab, setShowSettings, setShowHistory],
-	)
+	// Navigation functions: each one replaces whatever page is open.
+	const navigateToMcp = useCallback((tab?: McpViewTab) => {
+		if (tab) {
+			setMcpTab(tab)
+		}
+		setActivePage("mcp")
+	}, [])
 
 	const navigateToSettings = useCallback(() => {
-		setShowHistory(false)
-		closeMcpView()
-		setShowSettings(true)
-	}, [setShowSettings, setShowHistory, closeMcpView])
+		setMcpTab(undefined)
+		setActivePage("settings")
+	}, [])
 
 	const navigateToHistory = useCallback(() => {
-		setShowSettings(false)
-		closeMcpView()
-		setShowHistory(true)
-	}, [setShowSettings, closeMcpView, setShowHistory])
+		setMcpTab(undefined)
+		setActivePage("history")
+	}, [])
 
 	const navigateToMap = useCallback(() => {
-		setShowSettings(false)
-		closeMcpView()
-		setShowHistory(false)
-		setShowConnectors(false)
-		setShowSkills(false)
-		setShowMap(true)
-	}, [setShowSettings, closeMcpView, setShowHistory, setShowConnectors, setShowSkills, setShowMap])
+		setMcpTab(undefined)
+		setActivePage("map")
+	}, [])
 
 	const navigateToConnectors = useCallback(() => {
-		setShowSettings(false)
-		closeMcpView()
-		setShowHistory(false)
-		setShowMap(false)
-		setShowSkills(false)
-		setShowConnectors(true)
-	}, [setShowSettings, closeMcpView, setShowHistory, setShowMap, setShowSkills, setShowConnectors])
+		setMcpTab(undefined)
+		setActivePage("connectors")
+	}, [])
 
 	const navigateToSkills = useCallback(() => {
-		setShowSettings(false)
-		closeMcpView()
-		setShowHistory(false)
-		setShowMap(false)
-		setShowConnectors(false)
-		setShowSkills(true)
-	}, [setShowSettings, closeMcpView, setShowHistory, setShowMap, setShowConnectors, setShowSkills])
+		setMcpTab(undefined)
+		setActivePage("skills")
+	}, [])
 
 	const navigateToChat = useCallback(() => {
-		setShowSettings(false)
-		closeMcpView()
-		setShowHistory(false)
-		setShowMap(false)
-		setShowConnectors(false)
-		setShowSkills(false)
-	}, [setShowSettings, closeMcpView, setShowHistory, setShowMap, setShowConnectors, setShowSkills])
+		setMcpTab(undefined)
+		setActivePage("chat")
+	}, [])
 
 	const [state, setState] = useState<ExtensionState>({
 		version: "",

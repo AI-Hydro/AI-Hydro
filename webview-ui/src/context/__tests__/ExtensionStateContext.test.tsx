@@ -129,3 +129,78 @@ describe("navigateToChat", () => {
 		expect(screen.getByTestId("skills").textContent).toBe("false")
 	})
 })
+
+describe("the sidebar shows one page at a time", () => {
+	function Pages() {
+		const s = useExtensionState()
+		const open = (
+			[
+				["mcp", s.showMcp],
+				["settings", s.showSettings],
+				["history", s.showHistory],
+				["map", s.showMap],
+				["connectors", s.showConnectors],
+				["skills", s.showSkills],
+			] as const
+		)
+			.filter(([, on]) => on)
+			.map(([name]) => name)
+			.join(",")
+		return (
+			<>
+				<span data-testid="open">{open || "chat"}</span>
+				<button onClick={s.navigateToConnectors} type="button">
+					connectors
+				</button>
+				<button onClick={() => s.navigateToMcp()} type="button">
+					mcp
+				</button>
+				<button onClick={s.navigateToSettings} type="button">
+					settings
+				</button>
+				<button onClick={s.navigateToHistory} type="button">
+					history
+				</button>
+				<button onClick={s.navigateToSkills} type="button">
+					skills
+				</button>
+				<button onClick={s.navigateToMap} type="button">
+					map
+				</button>
+				<button onClick={s.hideConnectors} type="button">
+					hide-connectors
+				</button>
+			</>
+		)
+	}
+	const click = async (name: string) => {
+		await act(async () => {
+			screen.getByText(name, { selector: "button" }).click()
+		})
+	}
+
+	it("opening MCP, Settings or History over another page replaces it instead of stacking", async () => {
+		render(
+			<ExtensionStateContextProvider>
+				<Pages />
+			</ExtensionStateContextProvider>,
+		)
+		const order = ["connectors", "mcp", "settings", "skills", "history", "map", "mcp", "connectors"]
+		for (const page of order) {
+			await click(page)
+			expect(screen.getByTestId("open").textContent).toBe(page)
+		}
+	})
+
+	it("a late 'done' from a page that is no longer showing does not close the current page", async () => {
+		render(
+			<ExtensionStateContextProvider>
+				<Pages />
+			</ExtensionStateContextProvider>,
+		)
+		await click("connectors")
+		await click("mcp")
+		await click("hide-connectors")
+		expect(screen.getByTestId("open").textContent).toBe("mcp")
+	})
+})
