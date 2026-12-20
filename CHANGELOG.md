@@ -11,6 +11,10 @@ The companion Python package (`aihydro-tools`) has its own changelog at
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-11
+
+The sidebar shows one page at a time: opening a page now replaces the one that was open instead of drawing on top of it.
+
 ### Fixed
 
 - **The sidebar shows one page at a time.** Opening MCP servers, Settings or History while another page (for example Hydro Tools & Data Sources, Skills or the map) was open drew both pages on top of each other. The sidebar now tracks a single current page, so opening any page replaces the one that was open, and closing a page that is no longer showing does nothing. Tests: `ExtensionStateContext.test.tsx`.
